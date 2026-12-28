@@ -1,12 +1,14 @@
 /**
- * Unified mobile-first multi-touch Pointer Events + keyboard input manager.
- * Provides edge-triggered flags safe for fixed-timestep consumption so taps
- * are never dropped on 90/120Hz phones.
+ * Unified mobile-first multi-touch input manager.
+ * Uses native { passive: false } Touch Events on gameplay controls & canvas so
+ * iOS Safari cannot intercept simultaneous thumbstick + Jump taps as pinch or
+ * double-tap zoom. Keeps guarded Pointer Events for mouse/pen + full keyboard.
  */
 
-export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBtnEl, actionBtnEl) {
+export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBtnEl, actionBtnEl, canvasEl) {
   const keys = new Set();
 
+  let stickTouchId = null;
   let stickPointerId = null;
   let stickOriginX = 0;
   let stickOriginY = 0;
@@ -14,8 +16,9 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
   let stickVecY = 0;
   const maxRadius = 46;
 
-  let jumpHeldTouch = false;
+  let jumpTouchId = null;
   let jumpPointerId = null;
+  let jumpHeldTouch = false;
   let queuedJumpPress = false;
   let queuedJumpRelease = false;
   let queuedAction = false;
@@ -45,23 +48,106 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
   function applyStickCurve(rawVal) {
     const abs = Math.abs(rawVal);
     if (abs <= 0.08) return 0;
-    // Ramp smoothly to full speed by 0.58 deflection for crisp mobile platforming
     const scaled = Math.min(1, (abs - 0.08) / 0.5);
     return Math.sign(rawVal) * scaled;
   }
 
-  const releaseStick = (e) => {
-    if (stickPointerId === null) return;
-    if (e && e.pointerId !== undefined && e.pointerId !== stickPointerId) return;
+  function updateStickPosition(clientX, clientY) {
+    let dx = clientX - stickOriginX;
+    let dy = clientY - stickOriginY;
+    let dist = Math.hypot(dx, dy);
+
+    // Dynamic origin follow so rapid left<->right reversals stay instant
+    const followLimit = maxRadius * 1.25;
+    if (dist > followLimit && dist > 0.01) {
+      const pull = dist - followLimit;
+      stickOriginX += (dx / dist) * pull;
+      stickOriginY += (dy / dist) * pull;
+      dx = clientX - stickOriginX;
+      dy = clientY - stickOriginY;
+      dist = Math.hypot(dx, dy);
+    }
+
+    const clamped = Math.min(dist, maxRadius);
+    const nx = dist > 0.01 ? dx / dist : 0;
+    const ny = dist > 0.01 ? dy / dist : 0;
+    stickVecX = nx * (clamped / maxRadius);
+    stickVecY = ny * (clamped / maxRadius);
+    updateStickVisual(true, nx * clamped, ny * clamped);
+  }
+
+  function clearStick() {
+    stickTouchId = null;
     stickPointerId = null;
     stickVecX = 0;
     stickVecY = 0;
     updateStickVisual(false);
-  };
+  }
 
-  // Left-side floating virtual thumbstick
+  function clearJump() {
+    jumpTouchId = null;
+    jumpPointerId = null;
+    if (jumpHeldTouch) {
+      jumpHeldTouch = false;
+      queuedJumpRelease = true;
+    }
+    jumpBtnEl?.classList.remove('pressed');
+  }
+
+  function findTouchById(touchList, id) {
+    if (!touchList || id === null) return null;
+    for (let i = 0; i < touchList.length; i++) {
+      if (touchList[i].identifier === id) return touchList[i];
+    }
+    return null;
+  }
+
+  // --- Dedicated { passive: false } Touch Events for iOS Safari ---
+  if (canvasEl) {
+    const blockCanvasTouch = (e) => {
+      e.preventDefault();
+    };
+    canvasEl.addEventListener('touchstart', blockCanvasTouch, { passive: false });
+    canvasEl.addEventListener('touchmove', blockCanvasTouch, { passive: false });
+    canvasEl.addEventListener('touchend', blockCanvasTouch, { passive: false });
+    canvasEl.addEventListener('touchcancel', blockCanvasTouch, { passive: false });
+  }
+
   if (stickZoneEl) {
+    stickZoneEl.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      uiCallbacks.onAnyInput?.();
+      if (stickTouchId !== null) return;
+      const touch = e.changedTouches[0];
+      if (!touch) return;
+      stickTouchId = touch.identifier;
+      stickOriginX = touch.clientX;
+      stickOriginY = touch.clientY;
+      stickVecX = 0;
+      stickVecY = 0;
+      updateStickVisual(true, 0, 0);
+    }, { passive: false });
+
+    stickZoneEl.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      if (stickTouchId === null) return;
+      const touch = findTouchById(e.touches, stickTouchId);
+      if (touch) updateStickPosition(touch.clientX, touch.clientY);
+    }, { passive: false });
+
+    const onStickTouchEnd = (e) => {
+      e.preventDefault();
+      if (stickTouchId === null) return;
+      if (findTouchById(e.changedTouches, stickTouchId) || !findTouchById(e.touches, stickTouchId)) {
+        clearStick();
+      }
+    };
+    stickZoneEl.addEventListener('touchend', onStickTouchEnd, { passive: false });
+    stickZoneEl.addEventListener('touchcancel', onStickTouchEnd, { passive: false });
+
+    // Mouse / pen fallback (skip touch so it never double-fires)
     stickZoneEl.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') return;
       e.preventDefault();
       if (stickPointerId !== null) return;
       uiCallbacks.onAnyInput?.();
@@ -75,49 +161,49 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     });
 
     stickZoneEl.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== stickPointerId) return;
+      if (e.pointerType === 'touch' || e.pointerId !== stickPointerId) return;
       e.preventDefault();
-      let dx = e.clientX - stickOriginX;
-      let dy = e.clientY - stickOriginY;
-      let dist = Math.hypot(dx, dy);
-
-      // Dynamic stick-origin follow so rapid left<->right reversals stay instant
-      const followLimit = maxRadius * 1.25;
-      if (dist > followLimit && dist > 0.01) {
-        const pull = dist - followLimit;
-        stickOriginX += (dx / dist) * pull;
-        stickOriginY += (dy / dist) * pull;
-        dx = e.clientX - stickOriginX;
-        dy = e.clientY - stickOriginY;
-        dist = Math.hypot(dx, dy);
-      }
-
-      const clamped = Math.min(dist, maxRadius);
-      const nx = dist > 0.01 ? dx / dist : 0;
-      const ny = dist > 0.01 ? dy / dist : 0;
-      stickVecX = nx * (clamped / maxRadius);
-      stickVecY = ny * (clamped / maxRadius);
-      updateStickVisual(true, nx * clamped, ny * clamped);
+      updateStickPosition(e.clientX, e.clientY);
     });
 
-    stickZoneEl.addEventListener('pointerup', releaseStick);
-    stickZoneEl.addEventListener('pointercancel', releaseStick);
-    stickZoneEl.addEventListener('lostpointercapture', releaseStick);
+    const onStickPointerEnd = (e) => {
+      if (e.pointerType === 'touch' || e.pointerId !== stickPointerId) return;
+      clearStick();
+    };
+    stickZoneEl.addEventListener('pointerup', onStickPointerEnd);
+    stickZoneEl.addEventListener('pointercancel', onStickPointerEnd);
+    stickZoneEl.addEventListener('lostpointercapture', onStickPointerEnd);
   }
 
-  const releaseJump = (e) => {
-    if (jumpPointerId !== null && e && e.pointerId !== undefined && e.pointerId !== jumpPointerId) return;
-    jumpPointerId = null;
-    if (jumpHeldTouch) {
-      jumpHeldTouch = false;
-      queuedJumpRelease = true;
-    }
-    jumpBtnEl?.classList.remove('pressed');
-  };
-
-  // Jump / Glide button (dungeon)
   if (jumpBtnEl) {
+    jumpBtnEl.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      uiCallbacks.onAnyInput?.();
+      const touch = e.changedTouches[0];
+      if (!touch) return;
+      jumpTouchId = touch.identifier;
+      jumpHeldTouch = true;
+      queuedJumpPress = true;
+      jumpBtnEl.classList.add('pressed');
+    }, { passive: false });
+
+    jumpBtnEl.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+    }, { passive: false });
+
+    const onJumpTouchEnd = (e) => {
+      e.preventDefault();
+      if (jumpTouchId === null) return;
+      if (findTouchById(e.changedTouches, jumpTouchId) || !findTouchById(e.touches, jumpTouchId)) {
+        clearJump();
+      }
+    };
+    jumpBtnEl.addEventListener('touchend', onJumpTouchEnd, { passive: false });
+    jumpBtnEl.addEventListener('touchcancel', onJumpTouchEnd, { passive: false });
+
+    // Mouse / pen fallback
     jumpBtnEl.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') return;
       e.preventDefault();
       uiCallbacks.onAnyInput?.();
       jumpPointerId = e.pointerId;
@@ -126,25 +212,50 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
       jumpBtnEl.classList.add('pressed');
       try { jumpBtnEl.setPointerCapture(e.pointerId); } catch {}
     });
-    jumpBtnEl.addEventListener('pointerup', releaseJump);
-    jumpBtnEl.addEventListener('pointercancel', releaseJump);
-    jumpBtnEl.addEventListener('lostpointercapture', releaseJump);
+    const onJumpPointerEnd = (e) => {
+      if (e.pointerType === 'touch' || (jumpPointerId !== null && e.pointerId !== jumpPointerId)) return;
+      clearJump();
+    };
+    jumpBtnEl.addEventListener('pointerup', onJumpPointerEnd);
+    jumpBtnEl.addEventListener('pointercancel', onJumpPointerEnd);
+    jumpBtnEl.addEventListener('lostpointercapture', onJumpPointerEnd);
   }
 
-  // Contextual Action button
   if (actionBtnEl) {
-    actionBtnEl.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
+    const pulseAction = () => {
       uiCallbacks.onAnyInput?.();
       queuedAction = true;
       actionBtnEl.classList.add('pressed');
       setTimeout(() => actionBtnEl.classList.remove('pressed'), 120);
+    };
+
+    actionBtnEl.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      pulseAction();
+    }, { passive: false });
+    actionBtnEl.addEventListener('touchend', (e) => e.preventDefault(), { passive: false });
+    actionBtnEl.addEventListener('touchcancel', (e) => e.preventDefault(), { passive: false });
+
+    actionBtnEl.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') return;
+      e.preventDefault();
+      pulseAction();
     });
   }
 
+  const onWindowTouchEnd = (e) => {
+    if (stickTouchId !== null && (findTouchById(e.changedTouches, stickTouchId) || !findTouchById(e.touches, stickTouchId))) {
+      clearStick();
+    }
+    if (jumpTouchId !== null && (findTouchById(e.changedTouches, jumpTouchId) || !findTouchById(e.touches, jumpTouchId))) {
+      clearJump();
+    }
+  };
+
   const onWindowPointerEnd = (e) => {
-    if (e.pointerId === stickPointerId) releaseStick(e);
-    if (e.pointerId === jumpPointerId) releaseJump(e);
+    if (e.pointerType === 'touch') return;
+    if (e.pointerId === stickPointerId) clearStick();
+    if (e.pointerId === jumpPointerId) clearJump();
   };
 
   // Keyboard support for desktop testing & play
@@ -180,12 +291,14 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
 
   const onBlur = () => {
     keys.clear();
-    releaseStick();
-    releaseJump();
+    clearStick();
+    clearJump();
   };
 
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('touchend', onWindowTouchEnd, { passive: true });
+  window.addEventListener('touchcancel', onWindowTouchEnd, { passive: true });
   window.addEventListener('pointerup', onWindowPointerEnd);
   window.addEventListener('pointercancel', onWindowPointerEnd);
   window.addEventListener('blur', onBlur);
@@ -231,6 +344,8 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     destroy: () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('touchend', onWindowTouchEnd);
+      window.removeEventListener('touchcancel', onWindowTouchEnd);
       window.removeEventListener('pointerup', onWindowPointerEnd);
       window.removeEventListener('pointercancel', onWindowPointerEnd);
       window.removeEventListener('blur', onBlur);

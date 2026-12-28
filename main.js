@@ -136,7 +136,8 @@ const inputMgr = createInputManager(
   document.getElementById('stick-base'),
   document.getElementById('stick-knob'),
   btnJump,
-  btnAction
+  btnAction,
+  canvas
 );
 
 // Parse seed from URL hash if present
@@ -196,23 +197,57 @@ function syncCanvasSize() {
   viewW = w;
   viewH = h;
 }
-window.addEventListener('resize', syncCanvasSize);
-window.addEventListener('orientationchange', syncCanvasSize);
-window.visualViewport?.addEventListener('resize', syncCanvasSize);
+let scaleResetTimer = null;
+const viewportMeta = document.querySelector('meta[name="viewport"]');
+const VIEWPORT_CONTENT = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover';
+
+function handleViewportChange() {
+  syncCanvasSize();
+  if (!isTitle && !anyModalOpen()) {
+    window.scrollTo(0, 0);
+    if (window.visualViewport && window.visualViewport.scale > 1.03 && viewportMeta && !scaleResetTimer) {
+      scaleResetTimer = setTimeout(() => {
+        scaleResetTimer = null;
+        if (!anyModalOpen() && window.visualViewport && window.visualViewport.scale > 1.03) {
+          viewportMeta.setAttribute('content', `${VIEWPORT_CONTENT}, minimum-scale=1.0`);
+          window.scrollTo(0, 0);
+          setTimeout(() => viewportMeta.setAttribute('content', VIEWPORT_CONTENT), 60);
+        }
+      }, 400);
+    }
+  }
+}
+
+window.addEventListener('resize', handleViewportChange);
+window.addEventListener('orientationchange', handleViewportChange);
+window.visualViewport?.addEventListener('resize', handleViewportChange);
+window.visualViewport?.addEventListener('scroll', handleViewportChange);
 syncCanvasSize();
 
-// Prevent accidental iOS Safari pinch-zoom / multi-touch viewport scaling while playing
+// Prevent accidental iOS Safari pinch-zoom and double-tap zoom during gameplay
 const preventGesture = (e) => e.preventDefault();
 document.addEventListener('gesturestart', preventGesture, { passive: false });
 document.addEventListener('gesturechange', preventGesture, { passive: false });
 document.addEventListener('gestureend', preventGesture, { passive: false });
-const preventMultiTouchZoom = (e) => {
-  if (e.touches && e.touches.length > 1 && !anyModalOpen()) {
+
+document.addEventListener('touchmove', (e) => {
+  if (isTitle || anyModalOpen()) return;
+  const inScrollList = e.target && e.target.closest?.('.craft-list');
+  if ((e.touches && e.touches.length > 1) || !inScrollList) {
     e.preventDefault();
   }
-};
-document.addEventListener('touchstart', preventMultiTouchZoom, { passive: false });
-document.addEventListener('touchmove', preventMultiTouchZoom, { passive: false });
+}, { passive: false });
+
+let lastTouchEndMs = 0;
+document.addEventListener('touchend', (e) => {
+  if (isTitle || anyModalOpen()) return;
+  if (e.target && e.target.closest?.('input, textarea, .craft-list')) return;
+  const now = Date.now();
+  if (now - lastTouchEndMs <= 350) {
+    e.preventDefault();
+  }
+  lastTouchEndMs = now;
+}, { passive: false });
 
 function checkTitleContinue() {
   if (hasSavedGame() && !getHashSeed()) {
@@ -554,11 +589,21 @@ btnPlayExplorer.addEventListener('click', () => {
   enterGame(createGameState({ seed: seedInput.value.trim() || makeSeedString(), mode: 'explorer' }));
 });
 
-btnEat.addEventListener('click', () => {
+let lastEatTouchMs = 0;
+const doEatBerry = () => {
   const evs = [];
   eatBerry(state, evs);
   handleEvents(evs);
   syncHud(true);
+};
+btnEat.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  lastEatTouchMs = Date.now();
+  doEatBerry();
+}, { passive: false });
+btnEat.addEventListener('click', () => {
+  if (Date.now() - lastEatTouchMs < 400) return;
+  doEatBerry();
 });
 
 btnPlaceConfirm.addEventListener('click', () => {
