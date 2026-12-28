@@ -533,20 +533,22 @@ export function createOverworldRenderer() {
       }
 
       if (nightAlpha > 0.04) {
-        if (lightCanvas.width !== width || lightCanvas.height !== height) {
-          lightCanvas.width = width;
-          lightCanvas.height = height;
+        const lw = Math.max(1, Math.round(width));
+        const lh = Math.max(1, Math.round(height));
+        if (lightCanvas.width !== lw || lightCanvas.height !== lh) {
+          lightCanvas.width = lw;
+          lightCanvas.height = lh;
         }
         lightCtx.globalCompositeOperation = 'source-over';
-        lightCtx.clearRect(0, 0, width, height);
+        lightCtx.clearRect(0, 0, lw, lh);
         lightCtx.fillStyle = `rgba(18, 28, 44, ${nightAlpha})`;
-        lightCtx.fillRect(0, 0, width, height);
+        lightCtx.fillRect(0, 0, lw, lh);
 
         lightCtx.globalCompositeOperation = 'destination-out';
         const punchLight = (wx, wy, rad) => {
           const sx = wx - camX + halfW;
           const sy = wy - camY + halfH;
-          if (sx < -rad || sy < -rad || sx > width + rad || sy > height + rad) return;
+          if (sx < -rad || sy < -rad || sx > lw + rad || sy > lh + rad) return;
           const g = lightCtx.createRadialGradient(sx, sy, rad * 0.15, sx, sy, rad);
           g.addColorStop(0, 'rgba(0,0,0,1)');
           g.addColorStop(1, 'rgba(0,0,0,0)');
@@ -567,7 +569,7 @@ export function createOverworldRenderer() {
           const playerLight = state.hasSunstone ? 200 : state.gear.lantern ? 148 : 88;
           punchLight(state.player.x, state.player.y, playerLight);
         }
-        ctx.drawImage(lightCanvas, 0, 0);
+        ctx.drawImage(lightCanvas, 0, 0, width, height);
       }
     }
 

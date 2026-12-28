@@ -38,11 +38,15 @@ export function createDungeonRenderer() {
       camY += (targetY - camY) * 0.12;
     }
 
+    const scale = Math.max(0.76, Math.min(1, width / 460));
+    const viewW = width / scale;
+    const viewH = height / scale;
+
     // Clamp camera smoothly inside dungeon bounds
-    const maxCamX = Math.max(width / 2, dg.width * DG_TILE - width / 2);
-    const maxCamY = Math.max(height / 2, dg.height * DG_TILE - height / 2);
-    const drawCamX = dg.width * DG_TILE <= width ? (dg.width * DG_TILE) / 2 : Math.max(width / 2, Math.min(maxCamX, camX));
-    const drawCamY = dg.height * DG_TILE <= height ? (dg.height * DG_TILE) / 2 : Math.max(height / 2, Math.min(maxCamY, camY));
+    const maxCamX = Math.max(viewW / 2, dg.width * DG_TILE - viewW / 2);
+    const maxCamY = Math.max(viewH / 2, dg.height * DG_TILE - viewH / 2);
+    const drawCamX = dg.width * DG_TILE <= viewW ? (dg.width * DG_TILE) / 2 : Math.max(viewW / 2, Math.min(maxCamX, camX));
+    const drawCamY = dg.height * DG_TILE <= viewH ? (dg.height * DG_TILE) / 2 : Math.max(viewH / 2, Math.min(maxCamY, camY));
 
     // 1. Parallax gradient backdrop
     const bg = ctx.createLinearGradient(0, 0, 0, height);
@@ -67,10 +71,11 @@ export function createDungeonRenderer() {
       ctx.fill();
     }
 
-    const halfW = width / 2;
-    const halfH = height / 2;
+    const halfW = viewW / 2;
+    const halfH = viewH / 2;
 
     ctx.save();
+    ctx.scale(scale, scale);
     ctx.translate(Math.round(halfW - drawCamX), Math.round(halfH - drawCamY));
 
     const minTx = Math.max(0, Math.floor((drawCamX - halfW) / DG_TILE) - 1);
@@ -382,36 +387,44 @@ export function createDungeonRenderer() {
     // 6. Particles & callouts
     particles.render(ctx);
 
-    // 7. Dark zones overlay with smooth radial lantern & sconce cutouts
+    ctx.restore(); // exit world camera transform
+
+    // 7. Dark zones overlay with smooth radial lantern & sconce cutouts (screen space)
     if (dg.darkZones.length > 0 && lightCanvas && lightCtx) {
-      if (lightCanvas.width !== width || lightCanvas.height !== height) {
-        lightCanvas.width = width;
-        lightCanvas.height = height;
+      const lw = Math.max(1, Math.round(width));
+      const lh = Math.max(1, Math.round(height));
+      if (lightCanvas.width !== lw || lightCanvas.height !== lh) {
+        lightCanvas.width = lw;
+        lightCanvas.height = lh;
       }
-      ctx.restore(); // switch to screen coords for mask
 
       lightCtx.globalCompositeOperation = 'source-over';
-      lightCtx.clearRect(0, 0, width, height);
+      lightCtx.clearRect(0, 0, lw, lh);
+
+      const screenHalfW = width / 2;
+      const screenHalfH = height / 2;
 
       for (const dz of dg.darkZones) {
-        const sx = dz.x * DG_TILE - drawCamX + halfW;
-        const sy = dz.y * DG_TILE - drawCamY + halfH;
-        const sw = dz.w * DG_TILE;
-        const sh = dz.h * DG_TILE;
+        const sx = (dz.x * DG_TILE - drawCamX) * scale + screenHalfW;
+        const sy = (dz.y * DG_TILE - drawCamY) * scale + screenHalfH;
+        const sw = dz.w * DG_TILE * scale;
+        const sh = dz.h * DG_TILE * scale;
         lightCtx.fillStyle = state.gear.lantern ? 'rgba(10, 18, 22, 0.72)' : 'rgba(6, 10, 14, 0.88)';
         lightCtx.fillRect(sx, sy, sw, sh);
       }
 
       lightCtx.globalCompositeOperation = 'destination-out';
       const punch = (wx, wy, rad) => {
-        const sx = wx - drawCamX + halfW;
-        const sy = wy - drawCamY + halfH;
-        const g = lightCtx.createRadialGradient(sx, sy, rad * 0.14, sx, sy, rad);
+        const sx = (wx - drawCamX) * scale + screenHalfW;
+        const sy = (wy - drawCamY) * scale + screenHalfH;
+        const sr = rad * scale;
+        if (sx < -sr || sy < -sr || sx > lw + sr || sy > lh + sr) return;
+        const g = lightCtx.createRadialGradient(sx, sy, sr * 0.14, sx, sy, sr);
         g.addColorStop(0, 'rgba(0,0,0,1)');
         g.addColorStop(1, 'rgba(0,0,0,0)');
         lightCtx.fillStyle = g;
         lightCtx.beginPath();
-        lightCtx.arc(sx, sy, rad, 0, Math.PI * 2);
+        lightCtx.arc(sx, sy, sr, 0, Math.PI * 2);
         lightCtx.fill();
       };
 
@@ -422,11 +435,9 @@ export function createDungeonRenderer() {
       for (const m of dg.motes) {
         if (!m.collected) punch((m.tx + 0.5) * DG_TILE, (m.ty + 0.5) * DG_TILE, 48);
       }
-      ctx.drawImage(lightCanvas, 0, 0);
-      return;
+      lightCtx.globalCompositeOperation = 'source-over';
+      ctx.drawImage(lightCanvas, 0, 0, width, height);
     }
-
-    ctx.restore();
   }
 
   return { render };

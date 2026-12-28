@@ -178,18 +178,41 @@ function showToast(msg, duration = 2.4) {
   toastTimer = duration;
 }
 
-function resizeCanvas() {
+let viewW = Math.max(1, Math.round(window.innerWidth));
+let viewH = Math.max(1, Math.round(window.innerHeight));
+let currentDpr = Math.min(window.devicePixelRatio || 1, 2);
+
+function syncCanvasSize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
-  canvas.style.width = `${w}px`;
-  canvas.style.height = `${h}px`;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const w = Math.max(1, Math.round(canvas.clientWidth || window.innerWidth));
+  const h = Math.max(1, Math.round(canvas.clientHeight || window.innerHeight));
+  const targetW = Math.round(w * dpr);
+  const targetH = Math.round(h * dpr);
+  if (canvas.width !== targetW || canvas.height !== targetH || dpr !== currentDpr) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+    currentDpr = dpr;
+  }
+  viewW = w;
+  viewH = h;
 }
-window.addEventListener('resize', resizeCanvas);
-resizeCanvas();
+window.addEventListener('resize', syncCanvasSize);
+window.addEventListener('orientationchange', syncCanvasSize);
+window.visualViewport?.addEventListener('resize', syncCanvasSize);
+syncCanvasSize();
+
+// Prevent accidental iOS Safari pinch-zoom / multi-touch viewport scaling while playing
+const preventGesture = (e) => e.preventDefault();
+document.addEventListener('gesturestart', preventGesture, { passive: false });
+document.addEventListener('gesturechange', preventGesture, { passive: false });
+document.addEventListener('gestureend', preventGesture, { passive: false });
+const preventMultiTouchZoom = (e) => {
+  if (e.touches && e.touches.length > 1 && !anyModalOpen()) {
+    e.preventDefault();
+  }
+};
+document.addEventListener('touchstart', preventMultiTouchZoom, { passive: false });
+document.addEventListener('touchmove', preventMultiTouchZoom, { passive: false });
 
 function checkTitleContinue() {
   if (hasSavedGame() && !getHashSeed()) {
@@ -299,6 +322,8 @@ function handleEvents(events) {
     } else if (ev.type === 'consume' || ev.type === 'eat') {
       particles.emit(state.player.x, state.player.y, { count: 10, color: '#ff9fa6', speed: 48, life: 0.5 });
       particles.addCallout(state.player.x, state.player.y - 16, ev.type === 'consume' ? '+45 Warmth & Energy' : '+Warmth', '#ffd6a1');
+    } else if (ev.type === 'shimmer_hint') {
+      showToast('Ghostly ledges! Craft the Moss Lantern to make them solid.', 3.0);
     } else if (ev.type === 'new_day') {
       showToast(`Day ${ev.day} begins`, 2.0);
     }
@@ -401,7 +426,13 @@ function syncHud(force = false) {
     biomeLabel.textContent = `Tier ${dg?.tier || 1} Vault`;
     dungeonBanner.classList.remove('hidden');
     dungeonTitle.textContent = dg ? `${dg.name}` : 'Vault';
-    dungeonHint.textContent = dg?.relicCollected ? 'Relic claimed — find Portal' : `Claim ${RESOURCE_META[dg?.reward]?.label || 'Relic'}`;
+    if (dg?.relicCollected) {
+      dungeonHint.textContent = 'Relic claimed — find Portal';
+    } else if (dg?.darkZones?.length > 0 && !state.gear.lantern) {
+      dungeonHint.textContent = 'Need Moss Lantern for shimmer ledges';
+    } else {
+      dungeonHint.textContent = `Claim ${RESOURCE_META[dg?.reward]?.label || 'Relic'}`;
+    }
     minimapWrap.classList.add('hidden');
     btnJump.classList.remove('hidden');
     btnLeaveDungeon.classList.remove('hidden');
@@ -737,18 +768,19 @@ function frame(nowMs) {
   emitAmbientParticles(rawDt);
   particles.update(rawDt);
 
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  syncCanvasSize();
+  ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
+
   if (isTitle || state.scene === 'overworld') {
-    owRenderer.render(ctx, w, h, state, particles, simTime, isTitle);
+    owRenderer.render(ctx, viewW, viewH, state, particles, simTime, isTitle);
   } else {
-    dgRenderer.render(ctx, w, h, state, particles, simTime);
+    dgRenderer.render(ctx, viewW, viewH, state, particles, simTime);
   }
 
   // Smooth fade transition between surface & dungeon
   if (state.transition.active && state.transition.alpha > 0) {
     ctx.fillStyle = `rgba(18, 22, 18, ${state.transition.alpha})`;
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(0, 0, viewW, viewH);
   }
 
   requestAnimationFrame(frame);

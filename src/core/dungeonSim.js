@@ -112,6 +112,7 @@ export function stepDungeon(state, dt, input, events) {
 
   if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
   if (p.wallJumpLock > 0) p.wallJumpLock = Math.max(0, p.wallJumpLock - dt);
+  if (p.shimmerHintCooldown > 0) p.shimmerHintCooldown = Math.max(0, p.shimmerHintCooldown - dt);
 
   // Input reading
   const moveX = Math.max(-1, Math.min(1, input.moveX || 0));
@@ -294,17 +295,23 @@ export function stepDungeon(state, dt, input, events) {
     let landedCoords = null;
 
     for (let tx = minTx; tx <= maxTx; tx++) {
+      const t = getTile(dg, tx, footTy);
       const solidHit = isSolidForMove(dg, tx, footTy);
       const oneWayHit =
         !solidHit &&
         isOneWaySolid(dg, tx, footTy, gear) &&
         prevBottom <= footTy * DG_TILE + 6;
 
+      if (!solidHit && !oneWayHit && t === DT.SHIMMER && !gear.lantern && (p.shimmerHintCooldown || 0) <= 0) {
+        p.shimmerHintCooldown = 3.5;
+        events.push({ type: 'shimmer_hint', tx, ty: footTy });
+      }
+
       if (solidHit || oneWayHit) {
         const topPx = footTy * DG_TILE;
         if (landedTop === null || topPx < landedTop) {
           landedTop = topPx;
-          landedTileType = getTile(dg, tx, footTy);
+          landedTileType = t;
           landedCoords = { tx, ty: footTy };
         }
       }

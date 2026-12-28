@@ -31,6 +31,8 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     if (!stickBaseEl || !stickKnobEl) return;
     if (!active) {
       stickBaseEl.classList.remove('active');
+      stickBaseEl.style.left = '';
+      stickBaseEl.style.top = '';
       stickKnobEl.style.transform = 'translate(0px, 0px)';
       return;
     }
@@ -40,9 +42,27 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     stickKnobEl.style.transform = `translate(${dx}px, ${dy}px)`;
   }
 
+  function applyStickCurve(rawVal) {
+    const abs = Math.abs(rawVal);
+    if (abs <= 0.08) return 0;
+    // Ramp smoothly to full speed by 0.58 deflection for crisp mobile platforming
+    const scaled = Math.min(1, (abs - 0.08) / 0.5);
+    return Math.sign(rawVal) * scaled;
+  }
+
+  const releaseStick = (e) => {
+    if (stickPointerId === null) return;
+    if (e && e.pointerId !== undefined && e.pointerId !== stickPointerId) return;
+    stickPointerId = null;
+    stickVecX = 0;
+    stickVecY = 0;
+    updateStickVisual(false);
+  };
+
   // Left-side floating virtual thumbstick
   if (stickZoneEl) {
     stickZoneEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
       if (stickPointerId !== null) return;
       uiCallbacks.onAnyInput?.();
       stickPointerId = e.pointerId;
@@ -56,9 +76,22 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
 
     stickZoneEl.addEventListener('pointermove', (e) => {
       if (e.pointerId !== stickPointerId) return;
-      const dx = e.clientX - stickOriginX;
-      const dy = e.clientY - stickOriginY;
-      const dist = Math.hypot(dx, dy);
+      e.preventDefault();
+      let dx = e.clientX - stickOriginX;
+      let dy = e.clientY - stickOriginY;
+      let dist = Math.hypot(dx, dy);
+
+      // Dynamic stick-origin follow so rapid left<->right reversals stay instant
+      const followLimit = maxRadius * 1.25;
+      if (dist > followLimit && dist > 0.01) {
+        const pull = dist - followLimit;
+        stickOriginX += (dx / dist) * pull;
+        stickOriginY += (dy / dist) * pull;
+        dx = e.clientX - stickOriginX;
+        dy = e.clientY - stickOriginY;
+        dist = Math.hypot(dx, dy);
+      }
+
       const clamped = Math.min(dist, maxRadius);
       const nx = dist > 0.01 ? dx / dist : 0;
       const ny = dist > 0.01 ? dy / dist : 0;
@@ -67,16 +100,20 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
       updateStickVisual(true, nx * clamped, ny * clamped);
     });
 
-    const releaseStick = (e) => {
-      if (e.pointerId !== stickPointerId) return;
-      stickPointerId = null;
-      stickVecX = 0;
-      stickVecY = 0;
-      updateStickVisual(false);
-    };
     stickZoneEl.addEventListener('pointerup', releaseStick);
     stickZoneEl.addEventListener('pointercancel', releaseStick);
+    stickZoneEl.addEventListener('lostpointercapture', releaseStick);
   }
+
+  const releaseJump = (e) => {
+    if (jumpPointerId !== null && e && e.pointerId !== undefined && e.pointerId !== jumpPointerId) return;
+    jumpPointerId = null;
+    if (jumpHeldTouch) {
+      jumpHeldTouch = false;
+      queuedJumpRelease = true;
+    }
+    jumpBtnEl?.classList.remove('pressed');
+  };
 
   // Jump / Glide button (dungeon)
   if (jumpBtnEl) {
@@ -89,17 +126,9 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
       jumpBtnEl.classList.add('pressed');
       try { jumpBtnEl.setPointerCapture(e.pointerId); } catch {}
     });
-    const releaseJump = (e) => {
-      if (jumpPointerId !== null && e.pointerId !== jumpPointerId) return;
-      jumpPointerId = null;
-      if (jumpHeldTouch) {
-        jumpHeldTouch = false;
-        queuedJumpRelease = true;
-      }
-      jumpBtnEl.classList.remove('pressed');
-    };
     jumpBtnEl.addEventListener('pointerup', releaseJump);
     jumpBtnEl.addEventListener('pointercancel', releaseJump);
+    jumpBtnEl.addEventListener('lostpointercapture', releaseJump);
   }
 
   // Contextual Action button
@@ -112,6 +141,11 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
       setTimeout(() => actionBtnEl.classList.remove('pressed'), 120);
     });
   }
+
+  const onWindowPointerEnd = (e) => {
+    if (e.pointerId === stickPointerId) releaseStick(e);
+    if (e.pointerId === jumpPointerId) releaseJump(e);
+  };
 
   // Keyboard support for desktop testing & play
   const onKeyDown = (e) => {
@@ -146,15 +180,14 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
 
   const onBlur = () => {
     keys.clear();
-    stickPointerId = null;
-    stickVecX = 0;
-    stickVecY = 0;
-    jumpHeldTouch = false;
-    updateStickVisual(false);
+    releaseStick();
+    releaseJump();
   };
 
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('pointerup', onWindowPointerEnd);
+  window.addEventListener('pointercancel', onWindowPointerEnd);
   window.addEventListener('blur', onBlur);
 
   function readInput() {
@@ -170,8 +203,10 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
       ky *= inv;
     }
 
-    const moveX = Math.abs(stickVecX) > 0.05 ? stickVecX : kx;
-    const moveY = Math.abs(stickVecY) > 0.05 ? stickVecY : ky;
+    const curvedStickX = applyStickCurve(stickVecX);
+    const curvedStickY = Math.abs(stickVecY) > 0.08 ? stickVecY : 0;
+    const moveX = curvedStickX !== 0 ? curvedStickX : kx;
+    const moveY = curvedStickY !== 0 ? curvedStickY : ky;
     const jumpHeld = jumpHeldTouch || keys.has('Space') || keys.has('KeyZ');
 
     const snapshot = {
@@ -196,6 +231,8 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     destroy: () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('pointerup', onWindowPointerEnd);
+      window.removeEventListener('pointercancel', onWindowPointerEnd);
       window.removeEventListener('blur', onBlur);
     }
   };
