@@ -1,0 +1,402 @@
+/**
+ * Unified game state orchestrating overworld, dungeon delves, crafting,
+ * building, scene transitions, and localStorage serialization.
+ */
+
+import {
+  OW_TILE,
+  SURVIVAL,
+  STRUCTURE,
+  RESOURCE,
+  OW_PLAYER
+} from './constants.js';
+import { RECIPES, RECIPE_BY_ID, canAfford, spendCost } from './recipes.js';
+import { generateOverworld, tileIndex } from './worldGen.js';
+import { generateDungeon } from './dungeonGen.js';
+import {
+  stepOverworld,
+  findNearestInteractable,
+  getPlacementTile,
+  isNearLitFire,
+  revealFog,
+  performCozyRescue
+} from './overworldSim.js';
+import { createDungeonPlayer, stepDungeon } from './dungeonSim.js';
+
+export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy' } = {}) {
+  const world = generateOverworld(seed);
+  const startX = (world.spawn.tx + 0.5) * OW_TILE;
+  const startY = (world.spawn.ty + 1.2) * OW_TILE;
+
+  const state = {
+    version: 1,
+    seed: world.seed,
+    mode: mode === 'explorer' ? 'explorer' : 'cozy',
+    scene: 'overworld', // 'overworld' | 'dungeon'
+    elapsedSec: 0,
+    day: 1,
+    timeOfDay: SURVIVAL.START_TIME_OF_DAY,
+    warmth: SURVIVAL.MAX_WARMTH,
+    energy: SURVIVAL.MAX_ENERGY,
+    hasSunstone: false,
+    victoryShown: false,
+    world,
+    player: {
+      x: startX,
+      y: startY,
+      lastTx: world.spawn.tx,
+      lastTy: world.spawn.ty,
+      faceX: 0,
+      faceY: 1,
+      moving: false,
+      gliding: false,
+      climbing: false,
+      nearFire: true,
+      walkPhase: 0
+    },
+    inventory: {
+      [RESOURCE.WOOD]: 2,
+      [RESOURCE.STONE]: 1,
+      [RESOURCE.BERRY]: 2,
+      [RESOURCE.FIBER]: 0,
+      [RESOURCE.MOSS]: 0,
+      [RESOURCE.CRYSTAL]: 0,
+      [RESOURCE.AMBER_SHARD]: 0,
+      [RESOURCE.ECHO_CRYSTAL]: 0,
+      [RESOURCE.GALE_FEATHER]: 0,
+      [RESOURCE.SUNSTONE]: 0
+    },
+    gear: {
+      lantern: false,
+      cloak: false,
+      wall_gloves: false,
+      spring_boots: false,
+      glider: false
+    },
+    clearedDungeons: new Set(),
+    activeDungeon: null,
+    activeEntrance: null,
+    dgPlayer: null,
+    interactable: null,
+    placementMode: null, // null | 'campfire' | 'bridge' | 'waystone'
+    stats: {
+      gathered: 0,
+      crafted: 0,
+      structuresBuilt: 0,
+      dungeonsCleared: 0,
+      rescues: 0
+    },
+    transition: { active: false, phase: 'idle', alpha: 0, onMid: null },
+    paused: false
+  };
+
+  state.interactable = findNearestInteractable(state);
+  return state;
+}
+
+export function enterDungeonInstant(state, entrance, events = []) {
+  const dg = generateDungeon(state.seed, entrance.id, entrance.tier);
+  if (state.clearedDungeons.has(entrance.id)) {
+    dg.relicCollected = true;
+  }
+  state.activeDungeon = dg;
+  state.activeEntrance = entrance;
+  state.dgPlayer = createDungeonPlayer(dg);
+  state.scene = 'dungeon';
+  state.placementMode = null;
+  events.push({ type: 'enter_dungeon', entrance, dungeon: dg });
+}
+
+export function exitDungeonInstant(state, events = []) {
+  const ent = state.activeEntrance;
+  state.scene = 'overworld';
+  state.activeDungeon = null;
+  state.dgPlayer = null;
+  if (ent) {
+    state.player.x = (ent.tx + 0.5) * OW_TILE;
+    state.player.y = (ent.ty + 1.25) * OW_TILE;
+    revealFog(state.world, ent.tx, ent.ty, OW_PLAYER.DISCOVER_RADIUS);
+  }
+  state.activeEntrance = null;
+  state.interactable = findNearestInteractable(state);
+  events.push({ type: 'exit_dungeon', entrance: ent });
+}
+
+export function triggerAction(state, events = [], { instantTransition = false } = {}) {
+  if (state.scene === 'dungeon') {
+    if (state.dgPlayer?.nearPortal) {
+      if (instantTransition) {
+        exitDungeonInstant(state, events);
+      } else {
+        startTransition(state, () => exitDungeonInstant(state, events));
+      }
+      return { ok: true, action: 'exit_dungeon' };
+    }
+    return { ok: false, action: 'none' };
+  }
+
+  // Placement mode confirms building on tile
+  if (state.placementMode) {
+    return placeStructure(state, state.placementMode, events);
+  }
+
+  const inter = findNearestInteractable(state);
+  state.interactable = inter;
+  if (!inter) return { ok: false, action: 'none' };
+
+  if (inter.kind === 'satchel') {
+    for (const [res, amt] of Object.entries(inter.target.items)) {
+      state.inventory[res] = (state.inventory[res] || 0) + amt;
+    }
+    state.world.droppedSatchels = state.world.droppedSatchels.filter((s) => s.id !== inter.target.id);
+    events.push({ type: 'pickup_satchel', items: inter.target.items, x: inter.x, y: inter.y });
+    return { ok: true, action: 'satchel' };
+  }
+
+  if (inter.kind === 'node') {
+    const n = inter.target;
+    n.depleted = true;
+    n.regrowTimer = SURVIVAL.RESOURCE_REGROW_SEC;
+    state.inventory[n.type] = (state.inventory[n.type] || 0) + n.amount;
+    state.stats.gathered += n.amount;
+    events.push({ type: 'gather', resource: n.type, amount: n.amount, x: inter.x, y: inter.y });
+    state.interactable = findNearestInteractable(state);
+    return { ok: true, action: 'gather', resource: n.type, amount: n.amount };
+  }
+
+  if (inter.kind === 'entrance') {
+    if (instantTransition) {
+      enterDungeonInstant(state, inter.target, events);
+    } else {
+      startTransition(state, () => enterDungeonInstant(state, inter.target, events));
+    }
+    return { ok: true, action: 'enter_dungeon', entrance: inter.target };
+  }
+
+  if (inter.kind === 'waystone') {
+    state.player.x = (state.world.spawn.tx + 0.5) * OW_TILE;
+    state.player.y = (state.world.spawn.ty + 1.2) * OW_TILE;
+    events.push({ type: 'warp_home', x: state.player.x, y: state.player.y });
+    return { ok: true, action: 'warp_home' };
+  }
+
+  if (inter.kind === 'roast') {
+    return craftRecipe(state, 'warm_treat', events);
+  }
+
+  return { ok: false, action: 'none' };
+}
+
+export function eatBerry(state, events = []) {
+  if ((state.inventory[RESOURCE.BERRY] || 0) < 1) return { ok: false, reason: 'no_berry' };
+  state.inventory[RESOURCE.BERRY] -= 1;
+  state.energy = Math.min(SURVIVAL.MAX_ENERGY, state.energy + SURVIVAL.BERRY_ENERGY);
+  state.warmth = Math.min(SURVIVAL.MAX_WARMTH, state.warmth + SURVIVAL.BERRY_WARMTH);
+  events.push({ type: 'eat', item: RESOURCE.BERRY, x: state.player.x, y: state.player.y });
+  return { ok: true };
+}
+
+export function craftRecipe(state, recipeId, events = []) {
+  const recipe = RECIPE_BY_ID[recipeId];
+  if (!recipe) return { ok: false, reason: 'unknown_recipe' };
+
+  if (recipe.kind === 'gear' && state.gear[recipeId]) {
+    return { ok: false, reason: 'already_crafted' };
+  }
+  if (recipe.requiresNearFire && !isNearLitFire(state.world, state.player.x, state.player.y)) {
+    return { ok: false, reason: 'need_fire' };
+  }
+  if (!canAfford(state.inventory, recipe)) {
+    return { ok: false, reason: 'missing_resources' };
+  }
+
+  if (recipe.kind === 'structure') {
+    state.placementMode = recipe.structureType;
+    events.push({ type: 'placement_start', structureType: recipe.structureType });
+    return { ok: true, action: 'enter_placement', structureType: recipe.structureType };
+  }
+
+  spendCost(state.inventory, recipe);
+  state.stats.crafted += 1;
+
+  if (recipe.kind === 'consumable') {
+    state.warmth = Math.min(SURVIVAL.MAX_WARMTH, state.warmth + SURVIVAL.WARM_TREAT_WARMTH);
+    state.energy = Math.min(SURVIVAL.MAX_ENERGY, state.energy + SURVIVAL.WARM_TREAT_ENERGY);
+    events.push({ type: 'consume', recipeId, name: recipe.name, x: state.player.x, y: state.player.y });
+    return { ok: true, action: 'consumed' };
+  }
+
+  if (recipe.kind === 'gear') {
+    state.gear[recipeId] = true;
+    events.push({ type: 'gear_crafted', gearId: recipeId, name: recipe.name, x: state.player.x, y: state.player.y });
+    return { ok: true, action: 'gear_crafted', gearId: recipeId };
+  }
+
+  return { ok: false, reason: 'unsupported' };
+}
+
+export function placeStructure(state, structureType, events = []) {
+  if (state.scene !== 'overworld') return { ok: false, reason: 'not_overworld' };
+  const recipe = RECIPES.find((r) => r.kind === 'structure' && r.structureType === structureType);
+  if (!recipe) return { ok: false, reason: 'unknown_structure' };
+  if (!canAfford(state.inventory, recipe)) return { ok: false, reason: 'missing_resources' };
+
+  const spot = getPlacementTile(state, structureType);
+  if (!spot.valid) return { ok: false, reason: 'invalid_tile', spot };
+
+  spendCost(state.inventory, recipe);
+  state.placementMode = null;
+  state.stats.structuresBuilt += 1;
+
+  if (structureType === STRUCTURE.BRIDGE) {
+    const idx = tileIndex(spot.tx, spot.ty);
+    state.world.bridgeTiles.add(idx);
+    events.push({ type: 'structure_placed', structureType, tx: spot.tx, ty: spot.ty });
+    return { ok: true, tx: spot.tx, ty: spot.ty };
+  }
+
+  const st = {
+    id: `${structureType}-${state.world.structures.length + 1}`,
+    type: structureType,
+    tx: spot.tx,
+    ty: spot.ty,
+    placedAt: state.elapsedSec
+  };
+  state.world.structures.push(st);
+  if (structureType === STRUCTURE.WAYSTONE) {
+    revealFog(state.world, spot.tx, spot.ty, OW_PLAYER.WAYSTONE_DISCOVER_RADIUS);
+  } else if (structureType === STRUCTURE.CAMPFIRE) {
+    revealFog(state.world, spot.tx, spot.ty, 7);
+  }
+  events.push({ type: 'structure_placed', structureType, tx: spot.tx, ty: spot.ty, structure: st });
+  return { ok: true, structure: st };
+}
+
+export function startTransition(state, onMid) {
+  if (state.transition.active) return;
+  state.transition = { active: true, phase: 'out', alpha: 0, onMid };
+}
+
+export function stepGame(state, dt, input = {}) {
+  const events = [];
+
+  if (state.transition.active) {
+    const tr = state.transition;
+    const speed = 3.8;
+    if (tr.phase === 'out') {
+      tr.alpha = Math.min(1, tr.alpha + dt * speed);
+      if (tr.alpha >= 1) {
+        if (tr.onMid) tr.onMid();
+        tr.onMid = null;
+        tr.phase = 'in';
+      }
+    } else {
+      tr.alpha = Math.max(0, tr.alpha - dt * speed);
+      if (tr.alpha <= 0) {
+        tr.active = false;
+        tr.phase = 'idle';
+      }
+    }
+    return events;
+  }
+
+  if (state.paused) return events;
+
+  state.elapsedSec += dt;
+
+  if (state.scene === 'overworld') {
+    stepOverworld(state, dt, input, events);
+  } else if (state.scene === 'dungeon') {
+    stepDungeon(state, dt, input, events);
+    if (events.some((e) => e.type === 'dungeon_rescue')) {
+      performCozyRescue(state, events, 'exhausted_in_dungeon');
+    }
+  }
+
+  return events;
+}
+
+export function serializeState(state) {
+  const placedStructures = state.world.structures.filter((s) => s.id !== 'hearth-spawn');
+  const discoveredArr = [];
+  for (let i = 0; i < state.world.discovered.length; i++) {
+    if (state.world.discovered[i]) discoveredArr.push(i);
+  }
+  return JSON.stringify({
+    version: 1,
+    seed: state.seed,
+    mode: state.mode,
+    elapsedSec: state.elapsedSec,
+    day: state.day,
+    timeOfDay: state.timeOfDay,
+    warmth: state.warmth,
+    energy: state.energy,
+    hasSunstone: state.hasSunstone,
+    victoryShown: state.victoryShown,
+    player: {
+      x: state.player.x,
+      y: state.player.y,
+      lastTx: state.player.lastTx,
+      lastTy: state.player.lastTy
+    },
+    inventory: state.inventory,
+    gear: state.gear,
+    clearedDungeons: Array.from(state.clearedDungeons),
+    placedStructures,
+    bridgeTiles: Array.from(state.world.bridgeTiles),
+    droppedSatchels: state.world.droppedSatchels,
+    discoveredArr,
+    stats: state.stats
+  });
+}
+
+export function deserializeState(rawJson) {
+  try {
+    const data = JSON.parse(rawJson);
+    if (!data || data.version !== 1 || !data.seed) return null;
+    const state = createGameState({ seed: data.seed, mode: data.mode || 'cozy' });
+    state.elapsedSec = Number(data.elapsedSec) || 0;
+    state.day = Number(data.day) || 1;
+    state.timeOfDay = typeof data.timeOfDay === 'number' ? data.timeOfDay : SURVIVAL.START_TIME_OF_DAY;
+    state.warmth = typeof data.warmth === 'number' ? data.warmth : SURVIVAL.MAX_WARMTH;
+    state.energy = typeof data.energy === 'number' ? data.energy : SURVIVAL.MAX_ENERGY;
+    state.hasSunstone = Boolean(data.hasSunstone);
+    state.victoryShown = Boolean(data.victoryShown);
+    if (data.player) {
+      state.player.x = data.player.x;
+      state.player.y = data.player.y;
+      state.player.lastTx = data.player.lastTx ?? Math.floor(data.player.x / OW_TILE);
+      state.player.lastTy = data.player.lastTy ?? Math.floor(data.player.y / OW_TILE);
+    }
+    if (data.inventory) {
+      state.inventory = { ...state.inventory, ...data.inventory };
+    }
+    if (data.gear) {
+      state.gear = { ...state.gear, ...data.gear };
+    }
+    if (Array.isArray(data.clearedDungeons)) {
+      state.clearedDungeons = new Set(data.clearedDungeons);
+    }
+    if (Array.isArray(data.placedStructures)) {
+      state.world.structures = [state.world.structures[0], ...data.placedStructures];
+    }
+    if (Array.isArray(data.bridgeTiles)) {
+      state.world.bridgeTiles = new Set(data.bridgeTiles);
+    }
+    if (Array.isArray(data.droppedSatchels)) {
+      state.world.droppedSatchels = data.droppedSatchels;
+    }
+    if (Array.isArray(data.discoveredArr)) {
+      for (const i of data.discoveredArr) {
+        if (i >= 0 && i < state.world.discovered.length) state.world.discovered[i] = 1;
+      }
+    }
+    if (data.stats) {
+      state.stats = { ...state.stats, ...data.stats };
+    }
+    state.interactable = findNearestInteractable(state);
+    return state;
+  } catch {
+    return null;
+  }
+}
