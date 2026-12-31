@@ -1,4 +1,4 @@
-const CACHE_NAME = 'explore2d-v8';
+const CACHE_NAME = 'explore2d-v9';
 
 const PRECACHE_ASSETS = [
   './',

@@ -165,10 +165,31 @@ function getHashSeed() {
   return m ? decodeURIComponent(m[1]).slice(0, 28) : null;
 }
 
-const initialSeed = getHashSeed() || makeSeedString();
-seedInput.value = initialSeed;
+function readSavedMeta() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data || data.version !== 1 || !data.seed) return null;
+    return {
+      seed: data.seed,
+      day: Number(data.day) || 1,
+      mode: data.mode || 'cozy',
+      caveStyle: data.caveStyle || 'dig'
+    };
+  } catch {
+    return null;
+  }
+}
 
-let state = createGameState({ seed: initialSeed, mode: 'cozy', caveStyle: selectedCaveStyle });
+const savedMeta = readSavedMeta();
+const initialSeed = getHashSeed() || savedMeta?.seed || makeSeedString();
+seedInput.value = initialSeed;
+if (savedMeta?.caveStyle) {
+  syncCaveStyleButtons(savedMeta.caveStyle);
+}
+
+let state = createGameState({ seed: initialSeed, mode: savedMeta?.mode || 'cozy', caveStyle: selectedCaveStyle });
 let isTitle = true;
 let toastTimer = 0;
 let saveTimer = 0;
@@ -177,20 +198,18 @@ let simTime = 0;
 let accumulator = 0;
 let lastFrameMs = performance.now();
 
-function hasSavedGame() {
-  try {
-    return Boolean(localStorage.getItem(SAVE_KEY));
-  } catch {
-    return false;
-  }
-}
-
 function saveGame() {
   if (isTitle) return;
   try {
     localStorage.setItem(SAVE_KEY, serializeState(state));
   } catch {}
 }
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') saveGame();
+});
+window.addEventListener('pagehide', () => saveGame());
+window.addEventListener('beforeunload', () => saveGame());
 
 function showToast(msg, duration = 2.4) {
   toastEl.textContent = msg;
@@ -269,7 +288,9 @@ document.addEventListener('touchend', (e) => {
 }, { passive: false });
 
 function checkTitleContinue() {
-  if (hasSavedGame() && !getHashSeed()) {
+  const meta = readSavedMeta();
+  if (meta) {
+    btnContinue.textContent = `Continue · Day ${meta.day} (${meta.seed})`;
     btnContinue.classList.remove('hidden');
   } else {
     btnContinue.classList.add('hidden');
@@ -319,14 +340,20 @@ function handleEvents(events) {
       const col = RESOURCE_META[ev.resource]?.color || '#ffe8a3';
       particles.emit(ev.x, ev.y, { count: 10, color: col, speed: 68, life: 0.45 });
       particles.addCallout(ev.x, ev.y - 10, `+${ev.amount} ${RESOURCE_META[ev.resource]?.label || ev.resource}`, '#fff6da');
+      saveGame();
+    } else if (ev.type === 'pickup_satchel') {
+      particles.emit(ev.x, ev.y, { count: 12, color: '#ffe8a3', speed: 70, life: 0.48 });
+      saveGame();
     } else if (ev.type === 'pickup') {
       const col = RESOURCE_META[ev.resource]?.color || '#ffe8a3';
       particles.emit(ev.x, ev.y, { count: 9, color: col, speed: 62, life: 0.42 });
       particles.addCallout(ev.x, ev.y - 8, `+${ev.amount} ${RESOURCE_META[ev.resource]?.label || ev.resource}`, col);
+      saveGame();
     } else if (ev.type === 'chime') {
       const col = RESOURCE_META[ev.resource]?.color || '#ffe8a3';
       particles.emit(ev.x, ev.y, { count: 12, color: col, speed: 75, life: 0.5, ring: true, size: 12 });
       particles.addCallout(ev.x, ev.y - 12, `+${ev.amount} ${RESOURCE_META[ev.resource]?.label || ev.resource}`, col);
+      saveGame();
     } else if (ev.type === 'dig_dirt' || ev.type === 'dig_stone' || ev.type === 'dig_moss' || ev.type === 'dig_crystal') {
       const col = ev.type === 'dig_dirt' ? '#9e754d' : ev.type === 'dig_stone' ? '#a5aeb3' : ev.type === 'dig_moss' ? '#5ef2db' : '#bce8ff';
       particles.emit(ev.x, ev.y, { count: 10, color: col, speed: 72, gravity: 180, life: 0.4 });
@@ -382,20 +409,26 @@ function handleEvents(events) {
       showToast('Warm breeze carried you back to camp.', 3.2);
       particles.clear();
       saveGame();
+    } else if (ev.type === 'warp_home') {
+      particles.emit(ev.x, ev.y, { count: 16, color: '#78f5e1', speed: 80, life: 0.5 });
+      saveGame();
     } else if (ev.type === 'enter_dungeon') {
       particles.clear();
       const sLabel = ev.style === 'dig' ? 'Tap-to-Dig' : ev.style === 'drift' ? 'Lantern Drift' : 'Platform';
       showToast(`${TIER_INFO[ev.entrance.tier].name} · ${sLabel}`, 2.2);
+      saveGame();
     } else if (ev.type === 'exit_dungeon') {
       particles.clear();
       saveGame();
     } else if (ev.type === 'consume' || ev.type === 'eat') {
       particles.emit(state.player.x, state.player.y, { count: 10, color: '#ff9fa6', speed: 48, life: 0.5 });
       particles.addCallout(state.player.x, state.player.y - 16, ev.type === 'consume' ? '+45 Warmth & Energy' : '+Warmth', '#ffd6a1');
+      saveGame();
     } else if (ev.type === 'shimmer_hint') {
       showToast('Ghostly ledges! Craft the Moss Lantern to make them solid.', 3.0);
     } else if (ev.type === 'new_day') {
       showToast(`Day ${ev.day} begins`, 2.0);
+      saveGame();
     }
   }
 }
@@ -623,6 +656,9 @@ btnContinue.addEventListener('click', () => {
   try {
     const loaded = deserializeState(localStorage.getItem(SAVE_KEY));
     if (loaded) {
+      if (selectedCaveStyle) {
+        loaded.caveStyle = selectedCaveStyle;
+      }
       syncCaveStyleButtons(loaded.caveStyle || 'dig');
       enterGame(loaded);
       return;
@@ -764,6 +800,7 @@ btnLeaveDungeon.addEventListener('click', () => {
     handleEvents(evs);
     closeAllModals();
     syncHud(true);
+    saveGame();
   }
 });
 

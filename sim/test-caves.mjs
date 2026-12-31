@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { generateDigCave, stepDigCave, queueDigTarget, verifyDigCaveSolvable, DIG } from '../src/core/digDungeon.js';
 import { generateDriftCave, stepDriftCave } from '../src/core/driftDungeon.js';
-import { createGameState, switchCaveStyle, enterDungeonInstant, exitDungeonInstant } from '../src/core/gameState.js';
+import { createGameState, switchCaveStyle, enterDungeonInstant, exitDungeonInstant, serializeState, deserializeState } from '../src/core/gameState.js';
 import { stepOverworld } from '../src/core/overworldSim.js';
 import { OW_PLAYER, OW_TILE } from '../src/core/constants.js';
 
@@ -320,6 +320,38 @@ test('Lantern Drift zero-gear horizontal-only recovery & full playthrough (480 c
       assert.ok(done, `Full zero-gear playthrough failed seed=${s} tier=${tier} open=${g.open} relic=${cave.relicCollected} portal=${cave.player.nearPortal} pos=(${cave.player.x.toFixed(1)},${cave.player.y.toFixed(1)})`);
     }
   }
+});
+
+test('serializeState and deserializeState preserve progress accurately across reloads', () => {
+  const state = createGameState({ seed: 'persist-check-9', mode: 'explorer', caveStyle: 'drift' });
+  state.day = 3;
+  state.timeOfDay = 0.62;
+  state.player.x = 512.5;
+  state.player.y = 640.25;
+  state.inventory.wood = 19;
+  state.inventory.moss = 11;
+  state.gear.lantern = true;
+  state.gear.cloak = true;
+  state.clearedDungeons.add('t1-0');
+  state.world.discovered[42] = 1;
+  state.world.discovered[123] = 1;
+
+  const restored = deserializeState(serializeState(state));
+  assert.ok(restored, 'Expected valid restored state');
+  assert.equal(restored.seed, 'persist-check-9');
+  assert.equal(restored.mode, 'explorer');
+  assert.equal(restored.caveStyle, 'drift');
+  assert.equal(restored.day, 3);
+  assert.equal(restored.timeOfDay, 0.62);
+  assert.equal(restored.player.x, 512.5);
+  assert.equal(restored.player.y, 640.25);
+  assert.equal(restored.inventory.wood, 19);
+  assert.equal(restored.inventory.moss, 11);
+  assert.equal(restored.gear.lantern, true);
+  assert.equal(restored.gear.cloak, true);
+  assert.ok(restored.clearedDungeons.has('t1-0'));
+  assert.equal(restored.world.discovered[42], 1);
+  assert.equal(restored.world.discovered[123], 1);
 });
 
 console.log(`\nAll ${passed} cave tests passed!`);
