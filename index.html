@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="description" content="Explore a peaceful, procedurally generated 2D top-down world with entrances to side-scrolling puzzle-platform dungeons." />
+  <meta name="description" content="Explore a peaceful, procedurally generated 2D top-down world with entrances to drifting lantern caverns." />
   <meta name="theme-color" content="#243028" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -33,9 +33,6 @@
         </button>
         <button id="btn-action" class="touch-btn secondary hidden" type="button">
           <span id="action-label">Act</span>
-        </button>
-        <button id="btn-jump" class="touch-btn primary hidden" type="button">
-          <span id="jump-label">Jump</span>
         </button>
       </div>
     </div>
@@ -107,21 +104,12 @@
     <section id="title-overlay" class="overlay">
       <div class="title-card">
         <h1>Explore2D</h1>
-        <p class="subtitle">Peaceful wilderness survival meets side-scrolling puzzle vaults. Gather by day, build warm camps, craft movement gear, and explore a fresh procedural world.</p>
+        <p class="subtitle">Peaceful wilderness survival meets drifting lantern caverns. Gather by day, build warm camps, craft gear for better air control, and explore a fresh procedural world.</p>
 
         <div class="title-actions">
           <button id="btn-continue" class="btn-primary hidden" type="button">Continue Journey</button>
           <button id="btn-play-cozy" class="btn-primary" type="button">Play Cozy Survival</button>
           <button id="btn-play-explorer" class="btn-secondary" type="button">Play Explorer Mode</button>
-        </div>
-
-        <div class="cave-style-row">
-          <span class="cave-style-label">Cave Style</span>
-          <div class="seg-group" id="title-cave-style" role="group" aria-label="Cave style">
-            <button class="seg-btn active" type="button" data-cave="dig">Tap-to-Dig</button>
-            <button class="seg-btn" type="button" data-cave="drift">Lantern Drift</button>
-            <button class="seg-btn" type="button" data-cave="platformer">Platform</button>
-          </div>
         </div>
 
         <div class="seed-row">
@@ -177,21 +165,13 @@
             <span>Game Mode</span>
             <button id="btn-toggle-mode" class="chip-btn accent" type="button">Cozy Survival</button>
           </div>
-          <div class="setting-row stack">
-            <span>Cave Style</span>
-            <div class="seg-group" id="settings-cave-style" role="group" aria-label="Cave style">
-              <button class="seg-btn active" type="button" data-cave="dig">Tap-to-Dig</button>
-              <button class="seg-btn" type="button" data-cave="drift">Lantern Drift</button>
-              <button class="seg-btn" type="button" data-cave="platformer">Platform</button>
-            </div>
-          </div>
           <div class="setting-row">
             <span>Current Seed</span>
             <code id="settings-seed"></code>
           </div>
           <div class="setting-row">
             <span>Version</span>
-            <code>v9</code>
+            <code>v10</code>
           </div>
           <div class="settings-actions">
             <button id="btn-install-pwa" class="btn-primary hidden" type="button">Install App</button>

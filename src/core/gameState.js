@@ -12,7 +12,6 @@ import {
 } from './constants.js';
 import { RECIPES, RECIPE_BY_ID, canAfford, spendCost } from './recipes.js';
 import { generateOverworld, tileIndex } from './worldGen.js';
-import { generateDungeon } from './dungeonGen.js';
 import {
   stepOverworld,
   findNearestInteractable,
@@ -21,17 +20,13 @@ import {
   revealFog,
   performCozyRescue
 } from './overworldSim.js';
-import { createDungeonPlayer, stepDungeon } from './dungeonSim.js';
-import { generateDigCave, stepDigCave } from './digDungeon.js';
 import { generateDriftCave, stepDriftCave } from './driftDungeon.js';
 
-const VALID_CAVE_STYLES = new Set(['dig', 'drift', 'platformer']);
-
-export function normalizeCaveStyle(style) {
-  return VALID_CAVE_STYLES.has(style) ? style : 'dig';
+export function normalizeCaveStyle() {
+  return 'drift';
 }
 
-export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy', caveStyle = 'dig' } = {}) {
+export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy' } = {}) {
   const world = generateOverworld(seed);
   const startX = (world.spawn.tx + 0.5) * OW_TILE;
   const startY = (world.spawn.ty + 1.2) * OW_TILE;
@@ -40,7 +35,7 @@ export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy', caveSt
     version: 1,
     seed: world.seed,
     mode: mode === 'explorer' ? 'explorer' : 'cozy',
-    caveStyle: normalizeCaveStyle(caveStyle),
+    caveStyle: 'drift',
     scene: 'overworld', // 'overworld' | 'dungeon'
     elapsedSec: 0,
     day: 1,
@@ -105,45 +100,18 @@ export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy', caveSt
 }
 
 export function enterDungeonInstant(state, entrance, events = []) {
-  const style = normalizeCaveStyle(state.caveStyle);
-  let dg = null;
-  if (style === 'dig') {
-    dg = generateDigCave(state.seed, entrance.id, entrance.tier);
-    state.dgPlayer = null;
-  } else if (style === 'drift') {
-    dg = generateDriftCave(state.seed, entrance.id, entrance.tier);
-    state.dgPlayer = null;
-  } else {
-    dg = generateDungeon(state.seed, entrance.id, entrance.tier);
-    dg.style = 'platformer';
-    state.dgPlayer = createDungeonPlayer(dg);
-  }
+  const dg = generateDriftCave(state.seed, entrance.id, entrance.tier);
   if (state.clearedDungeons.has(entrance.id)) {
     dg.relicCollected = true;
-    if (dg.style === 'dig' && dg.relicPos) {
-      dg.tiles[dg.relicPos.ty * dg.width + dg.relicPos.tx] = 7; // DIG.PORTAL
-    }
   }
+  state.dgPlayer = null;
   state.activeDungeon = dg;
   state.activeEntrance = entrance;
   state.scene = 'dungeon';
   state.placementMode = null;
   state.player.autoInteract = null;
   state.player.autoExitLock = null;
-  events.push({ type: 'enter_dungeon', entrance, dungeon: dg, style });
-}
-
-export function switchCaveStyle(state, newStyle, events = []) {
-  const next = normalizeCaveStyle(newStyle);
-  if (state.caveStyle === next && (!state.activeDungeon || state.activeDungeon.style === next)) {
-    return next;
-  }
-  state.caveStyle = next;
-  // If currently inside a cave, reload the same entrance smoothly in the new cave style!
-  if (state.scene === 'dungeon' && state.activeEntrance) {
-    enterDungeonInstant(state, state.activeEntrance, events);
-  }
-  return next;
+  events.push({ type: 'enter_dungeon', entrance, dungeon: dg, style: 'drift' });
 }
 
 export function exitDungeonInstant(state, events = []) {
@@ -171,7 +139,7 @@ export function exitDungeonInstant(state, events = []) {
 
 export function triggerAction(state, events = [], { instantTransition = false } = {}) {
   if (state.scene === 'dungeon') {
-    const nearPortal = Boolean(state.dgPlayer?.nearPortal || state.activeDungeon?.player?.nearPortal);
+    const nearPortal = Boolean(state.activeDungeon?.player?.nearPortal);
     if (nearPortal) {
       if (instantTransition) {
         exitDungeonInstant(state, events);
@@ -357,14 +325,7 @@ export function stepGame(state, dt, input = {}) {
   if (state.scene === 'overworld') {
     stepOverworld(state, dt, input, events);
   } else if (state.scene === 'dungeon') {
-    const style = state.activeDungeon?.style || 'platformer';
-    if (style === 'dig') {
-      stepDigCave(state, dt, input, events);
-    } else if (style === 'drift') {
-      stepDriftCave(state, dt, input, events);
-    } else {
-      stepDungeon(state, dt, input, events);
-    }
+    stepDriftCave(state, dt, input, events);
     if (events.some((e) => e.type === 'dungeon_rescue')) {
       performCozyRescue(state, events, 'exhausted_in_dungeon');
     }
@@ -383,7 +344,7 @@ export function serializeState(state) {
     version: 1,
     seed: state.seed,
     mode: state.mode,
-    caveStyle: state.caveStyle,
+    caveStyle: 'drift',
     elapsedSec: state.elapsedSec,
     day: state.day,
     timeOfDay: state.timeOfDay,
@@ -412,7 +373,7 @@ export function deserializeState(rawJson) {
   try {
     const data = JSON.parse(rawJson);
     if (!data || data.version !== 1 || !data.seed) return null;
-    const state = createGameState({ seed: data.seed, mode: data.mode || 'cozy', caveStyle: data.caveStyle || 'dig' });
+    const state = createGameState({ seed: data.seed, mode: data.mode || 'cozy' });
     state.elapsedSec = Number(data.elapsedSec) || 0;
     state.day = Number(data.day) || 1;
     state.timeOfDay = typeof data.timeOfDay === 'number' ? data.timeOfDay : SURVIVAL.START_TIME_OF_DAY;

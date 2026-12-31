@@ -3,14 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Mobile-first procedural peaceful survival prototype with top-down overworld and side-scrolling platform dungeons",
+  "description": "Mobile-first procedural peaceful survival prototype with top-down overworld and drifting lantern caverns",
   "scripts": {
     "start": "node server.js",
-    "test": "node sim/test-physics.mjs",
+    "test": "node sim/test-caves.mjs",
     "test:caves": "node sim/test-caves.mjs",
     "sim:seeds": "node sim/verify-seeds.mjs",
     "sim:play": "node sim/simulate-playthrough.mjs",
     "sim:pwa": "node sim/verify-pwa.mjs",
-    "sim:all": "npm test && npm run test:caves && npm run sim:seeds && npm run sim:play && npm run sim:pwa"
+    "sim:all": "npm test && npm run sim:seeds && npm run sim:play && npm run sim:pwa"
   }
 }

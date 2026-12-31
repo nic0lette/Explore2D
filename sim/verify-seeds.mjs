@@ -1,11 +1,10 @@
 import { generateOverworld, getWorldReachabilityReport } from '../src/core/worldGen.js';
-import { generateDungeon } from '../src/core/dungeonGen.js';
+import { generateDriftCave } from '../src/core/driftDungeon.js';
 
 const NUM_SEEDS = 100;
 let worldsPassed = 0;
-let totalDungeons = 0;
-let dungeonsPassed = 0;
-let retriesUsed = 0;
+let totalCaves = 0;
+let cavesPassed = 0;
 let failures = [];
 const starterTotals = { wood: 0, stone: 0, berry: 0, fiber: 0, moss: 0 };
 const tierCounts = { 1: 0, 2: 0, 3: 0, 4: 0 };
@@ -39,30 +38,39 @@ for (let s = 1; s <= NUM_SEEDS; s++) {
   }
 
   for (const ent of world.entrances) {
-    totalDungeons++;
+    totalCaves++;
     tierCounts[ent.tier]++;
-    const dg = generateDungeon(seed, ent.id, ent.tier);
-    if (dg.attempt > 0) retriesUsed++;
-    if (dg.solverResult && dg.solverResult.solvable) {
-      dungeonsPassed++;
+    const cave = generateDriftCave(seed, ent.id, ent.tier);
+    const ok =
+      cave.currents.length >= 4 &&
+      cave.spores.length >= 4 &&
+      cave.chimes.length >= 6 &&
+      cave.gates.length === 1 &&
+      cave.relicPos.y > cave.gates[0].y &&
+      cave.portalPos.x === cave.relicPos.x &&
+      cave.portalPos.y === cave.relicPos.y;
+    if (ok) {
+      cavesPassed++;
     } else {
       failures.push({
         seed,
-        kind: 'dungeon',
+        kind: 'drift_cave',
         entranceId: ent.id,
         tier: ent.tier,
-        solverResult: dg.solverResult
+        currents: cave.currents.length,
+        spores: cave.spores.length,
+        chimes: cave.chimes.length,
+        gates: cave.gates.length
       });
     }
   }
 }
 const elapsed = Date.now() - t0;
 
-console.log(`=== Procedural Seed & Solvability Verification (${NUM_SEEDS} seeds, ${elapsed}ms) ===`);
-console.log(`Overworlds passed: ${worldsPassed}/${NUM_SEEDS} (${((worldsPassed / NUM_SEEDS) * 100).toFixed(1)}%)`);
-console.log(`Dungeons passed:   ${dungeonsPassed}/${totalDungeons} (${((dungeonsPassed / totalDungeons) * 100).toFixed(1)}%)`);
-console.log(`Tier breakdown:    T1=${tierCounts[1]}, T2=${tierCounts[2]}, T3=${tierCounts[3]}, T4=${tierCounts[4]}`);
-console.log(`Retries needed:    ${retriesUsed} (${((retriesUsed / totalDungeons) * 100).toFixed(2)}%)`);
+console.log(`=== Procedural Seed & Lantern Drift Verification (${NUM_SEEDS} seeds, ${elapsed}ms) ===`);
+console.log(`Overworlds passed:    ${worldsPassed}/${NUM_SEEDS} (${((worldsPassed / NUM_SEEDS) * 100).toFixed(1)}%)`);
+console.log(`Lantern Drift passed: ${cavesPassed}/${totalCaves} (${((cavesPassed / totalCaves) * 100).toFixed(1)}%)`);
+console.log(`Tier breakdown:       T1=${tierCounts[1]}, T2=${tierCounts[2]}, T3=${tierCounts[3]}, T4=${tierCounts[4]}`);
 console.log(
   `Avg starter nodes (<=14 tiles): wood=${(starterTotals.wood / NUM_SEEDS).toFixed(1)}, stone=${(starterTotals.stone / NUM_SEEDS).toFixed(1)}, berry=${(starterTotals.berry / NUM_SEEDS).toFixed(1)}, fiber=${(starterTotals.fiber / NUM_SEEDS).toFixed(1)}, moss=${(starterTotals.moss / NUM_SEEDS).toFixed(1)}`
 );
@@ -74,4 +82,4 @@ if (failures.length > 0) {
   }
   process.exit(1);
 }
-console.log('\n100% of overworlds and dungeons verified solvable!');
+console.log('\n100% of overworlds and Lantern Drift caves verified!');

@@ -70,7 +70,7 @@ function moveToward(state, txPx, tyPx, dt, stopDist = 26, steerBias = 0) {
 }
 
 function simulateRun(seed) {
-  const state = createGameState({ seed, mode: 'cozy', caveStyle: 'platformer' });
+  const state = createGameState({ seed, mode: 'cozy' });
   const dt = 0.2;
   const milestones = {};
   let minWarmth = state.warmth;
@@ -316,10 +316,10 @@ function simulateRun(seed) {
         minWarmth = Math.min(minWarmth, state.warmth);
         minEnergy = Math.min(minEnergy, state.energy);
       }
-      // Collect relic & bonus motes inside dungeon
+      // Collect relic & bonus chimes inside cavern
       state.inventory[dg.reward] = (state.inventory[dg.reward] || 0) + dg.rewardCount;
-      for (const m of dg.motes) {
-        state.inventory[m.resource] = (state.inventory[m.resource] || 0) + m.amount;
+      for (const ch of dg.chimes) {
+        state.inventory[ch.resource] = (state.inventory[ch.resource] || 0) + ch.amount;
       }
       state.clearedDungeons.add(ent.id);
       if (dg.reward === RESOURCE.SUNSTONE) {

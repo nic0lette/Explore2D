@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import { generateDigCave, stepDigCave, queueDigTarget, verifyDigCaveSolvable, DIG } from '../src/core/digDungeon.js';
 import { generateDriftCave, stepDriftCave } from '../src/core/driftDungeon.js';
-import { createGameState, switchCaveStyle, enterDungeonInstant, exitDungeonInstant, serializeState, deserializeState } from '../src/core/gameState.js';
+import { createGameState, enterDungeonInstant, exitDungeonInstant, serializeState, deserializeState } from '../src/core/gameState.js';
 import { stepOverworld } from '../src/core/overworldSim.js';
 import { OW_PLAYER, OW_TILE } from '../src/core/constants.js';
 
@@ -12,57 +11,7 @@ function test(name, fn) {
   passed++;
 }
 
-console.log('Running Tap-to-Dig & Lantern Drift cave tests...');
-
-test('Tap-to-Dig caves are 100% solvable across 50 seeds & all 4 tiers', () => {
-  for (let s = 1; s <= 50; s++) {
-    for (let tier = 1; tier <= 4; tier++) {
-      const cave = generateDigCave(`cave-seed-${s}`, `t${tier}-1`, tier);
-      const res = verifyDigCaveSolvable(cave);
-      assert.ok(res.solvable, `Dig cave failed seed=${s} tier=${tier}`);
-    }
-  }
-});
-
-test('Tap-to-Dig queues tap target, digs solid tiles, and yields resources', () => {
-  const state = createGameState({ seed: 'dig-test', caveStyle: 'dig' });
-  const ent = state.world.entrances.find((e) => e.tier === 1);
-  enterDungeonInstant(state, ent, []);
-  const cave = state.activeDungeon;
-  assert.equal(cave.style, 'dig');
-  const startY = cave.player.ty;
-  // Queue digging downward 4 tiles
-  queueDigTarget(state, cave.player.tx, startY + 4);
-  const events = [];
-  for (let i = 0; i < 120; i++) {
-    stepDigCave(state, 1 / 60, {}, events);
-  }
-  assert.ok(cave.player.ty > startY, `Expected player to dig/descend from ${startY}, got ${cave.player.ty}`);
-  assert.ok(cave.player.digCount > 0, 'Expected at least 1 block dug');
-});
-
-test('Tap-to-Dig exit portal lives only at the bottom vault and blooms on relic claim', () => {
-  const state = createGameState({ seed: 'dig-exit-test', caveStyle: 'dig' });
-  const ent = state.world.entrances.find((e) => e.tier === 1);
-  enterDungeonInstant(state, ent, []);
-  const cave = state.activeDungeon;
-  assert.notEqual(cave.tiles[cave.spawn.ty * cave.width + cave.spawn.tx], DIG.PORTAL, 'Top entry must not have an exit portal');
-  assert.equal(cave.portalPos.tx, cave.relicPos.tx, 'Exit portal X should match bottom vault');
-  assert.equal(cave.portalPos.ty, cave.relicPos.ty, 'Exit portal Y should match bottom vault');
-  assert.equal(cave.player.nearPortal, false, 'Player should not start near exit portal');
-
-  // Position player directly above relic and step down onto it
-  cave.player.tx = cave.relicPos.tx;
-  cave.player.ty = cave.relicPos.ty - 1;
-  cave.tiles[cave.player.ty * cave.width + cave.player.tx] = DIG.AIR;
-  const events = [];
-  for (let i = 0; i < 40; i++) {
-    stepDigCave(state, 1 / 60, { moveY: 1 }, events);
-  }
-  assert.equal(cave.relicCollected, true, 'Expected relic to be claimed');
-  assert.equal(cave.tiles[cave.relicPos.ty * cave.width + cave.relicPos.tx], DIG.PORTAL, 'Expected DIG.PORTAL at bottom vault');
-  assert.equal(cave.player.nearPortal, true, 'Expected nearPortal true after claiming relic');
-});
+console.log('Running Lantern Drift cave & state tests...');
 
 test('Lantern Drift generates valid winding caverns across 50 seeds & all 4 tiers', () => {
   for (let s = 1; s <= 50; s++) {
@@ -78,7 +27,7 @@ test('Lantern Drift generates valid winding caverns across 50 seeds & all 4 tier
 });
 
 test('Lantern Drift glides smoothly with buoyant physics and zero NaNs', () => {
-  const state = createGameState({ seed: 'drift-test', caveStyle: 'drift' });
+  const state = createGameState({ seed: 'drift-test' });
   const ent = state.world.entrances.find((e) => e.tier === 2);
   enterDungeonInstant(state, ent, []);
   const cave = state.activeDungeon;
@@ -91,20 +40,8 @@ test('Lantern Drift glides smoothly with buoyant physics and zero NaNs', () => {
   assert.ok(cave.player.y > startY + 60, `Expected lantern-explorer to drift downward, delta=${(cave.player.y - startY).toFixed(1)}`);
 });
 
-test('switchCaveStyle reloads the current cave seamlessly in the new style', () => {
-  const state = createGameState({ seed: 'switch-test', caveStyle: 'dig' });
-  const ent = state.world.entrances.find((e) => e.tier === 1);
-  enterDungeonInstant(state, ent, []);
-  assert.equal(state.activeDungeon.style, 'dig');
-  switchCaveStyle(state, 'drift', []);
-  assert.equal(state.activeDungeon.style, 'drift');
-  switchCaveStyle(state, 'platformer', []);
-  assert.equal(state.activeDungeon.style, 'platformer');
-  assert.ok(state.dgPlayer, 'Expected platformer player to be created');
-});
-
 test('Auto-gather/enter are deliberate and exited cave stays locked until walking away', () => {
-  const state = createGameState({ seed: 'lock-test', caveStyle: 'dig' });
+  const state = createGameState({ seed: 'lock-test' });
   const ent = state.world.entrances.find((e) => e.tier === 1);
   enterDungeonInstant(state, ent, []);
   exitDungeonInstant(state, []);
@@ -352,6 +289,11 @@ test('serializeState and deserializeState preserve progress accurately across re
   assert.ok(restored.clearedDungeons.has('t1-0'));
   assert.equal(restored.world.discovered[42], 1);
   assert.equal(restored.world.discovered[123], 1);
+
+  // Older saves referencing archived cave styles migrate cleanly to drift
+  const legacyRaw = JSON.stringify({ ...JSON.parse(serializeState(state)), caveStyle: 'dig' });
+  const migrated = deserializeState(legacyRaw);
+  assert.equal(migrated.caveStyle, 'drift');
 });
 
 console.log(`\nAll ${passed} cave tests passed!`);
