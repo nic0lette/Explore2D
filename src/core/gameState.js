@@ -129,6 +129,7 @@ export function enterDungeonInstant(state, entrance, events = []) {
   state.scene = 'dungeon';
   state.placementMode = null;
   state.player.autoInteract = null;
+  state.player.autoExitLock = null;
   events.push({ type: 'enter_dungeon', entrance, dungeon: dg, style });
 }
 
@@ -154,10 +155,16 @@ export function exitDungeonInstant(state, events = []) {
     state.player.x = (ent.tx + 0.5) * OW_TILE;
     state.player.y = (ent.ty + 1.25) * OW_TILE;
     revealFog(state.world, ent.tx, ent.ty, OW_PLAYER.DISCOVER_RADIUS);
+    state.player.autoExitLock = {
+      entranceId: ent.id,
+      x: (ent.tx + 0.5) * OW_TILE,
+      y: (ent.ty + 0.5) * OW_TILE
+    };
+  } else {
+    state.player.autoExitLock = null;
   }
   state.activeEntrance = null;
   state.player.autoInteract = null;
-  state.player.autoExitCooldown = 2.0;
   state.interactable = findNearestInteractable(state);
   events.push({ type: 'exit_dungeon', entrance: ent });
 }
@@ -217,6 +224,8 @@ export function triggerAction(state, events = [], { instantTransition = false } 
   if (inter.kind === 'waystone') {
     state.player.x = (state.world.spawn.tx + 0.5) * OW_TILE;
     state.player.y = (state.world.spawn.ty + 1.2) * OW_TILE;
+    state.player.autoExitLock = null;
+    state.player.autoInteract = null;
     events.push({ type: 'warp_home', x: state.player.x, y: state.player.y });
     return { ok: true, action: 'warp_home' };
   }

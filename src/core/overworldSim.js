@@ -337,18 +337,27 @@ export function stepOverworld(state, dt, input, events) {
   state.interactable = findNearestInteractable(state);
 
   // Cozy Vampire Survivors / Brotato-style proximity auto-gather & auto-enter!
-  if (player.autoExitCooldown > 0) {
-    player.autoExitCooldown = Math.max(0, player.autoExitCooldown - dt);
+  const lock = player.autoExitLock;
+  if (lock) {
+    if (Math.hypot(player.x - lock.x, player.y - lock.y) >= OW_PLAYER.REENTER_CLEAR_DIST) {
+      player.autoExitLock = null;
+    }
   }
   const inter = state.interactable;
+  const entranceLocked = inter?.kind === 'entrance' && player.autoExitLock?.entranceId === inter.target.id;
   const allowAuto =
     !state.placementMode &&
     inter &&
-    (inter.kind === 'node' || inter.kind === 'satchel' || (inter.kind === 'entrance' && (player.autoExitCooldown || 0) <= 0));
+    (inter.kind === 'node' || inter.kind === 'satchel' || (inter.kind === 'entrance' && !entranceLocked));
 
   if (allowAuto) {
     const key = inter.kind === 'entrance' ? `ent:${inter.target.id}` : inter.kind === 'node' ? `node:${inter.target.id}` : `sat:${inter.target.id}`;
-    const duration = inter.kind === 'satchel' ? 0.3 : inter.kind === 'node' ? 0.48 : 0.85;
+    const duration =
+      inter.kind === 'satchel'
+        ? OW_PLAYER.AUTO_SATCHEL_SEC
+        : inter.kind === 'node'
+          ? OW_PLAYER.AUTO_GATHER_SEC
+          : OW_PLAYER.AUTO_ENTER_SEC;
     if (!player.autoInteract || player.autoInteract.key !== key) {
       player.autoInteract = { key, progress: 0, x: inter.x, y: inter.y, kind: inter.kind };
     }
@@ -402,6 +411,8 @@ export function performCozyRescue(state, events, reason = 'dozed_off') {
   state.activeDungeon = null;
   player.x = (nearestFire.tx + 0.5) * OW_TILE;
   player.y = (nearestFire.ty + 1.15) * OW_TILE;
+  player.autoExitLock = null;
+  player.autoInteract = null;
   state.warmth = SURVIVAL.RESCUE_WARMTH;
   state.energy = SURVIVAL.RESCUE_ENERGY;
   state.stats.rescues += 1;

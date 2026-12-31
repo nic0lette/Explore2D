@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { generateDigCave, stepDigCave, queueDigTarget, verifyDigCaveSolvable, DIG } from '../src/core/digDungeon.js';
 import { generateDriftCave, stepDriftCave } from '../src/core/driftDungeon.js';
-import { createGameState, switchCaveStyle, enterDungeonInstant } from '../src/core/gameState.js';
+import { createGameState, switchCaveStyle, enterDungeonInstant, exitDungeonInstant } from '../src/core/gameState.js';
+import { stepOverworld } from '../src/core/overworldSim.js';
+import { OW_PLAYER, OW_TILE } from '../src/core/constants.js';
 
 let passed = 0;
 function test(name, fn) {
@@ -99,6 +101,55 @@ test('switchCaveStyle reloads the current cave seamlessly in the new style', () 
   switchCaveStyle(state, 'platformer', []);
   assert.equal(state.activeDungeon.style, 'platformer');
   assert.ok(state.dgPlayer, 'Expected platformer player to be created');
+});
+
+test('Auto-gather/enter are deliberate and exited cave stays locked until walking away', () => {
+  const state = createGameState({ seed: 'lock-test', caveStyle: 'dig' });
+  const ent = state.world.entrances.find((e) => e.tier === 1);
+  enterDungeonInstant(state, ent, []);
+  exitDungeonInstant(state, []);
+
+  assert.ok(state.player.autoExitLock, 'Expected autoExitLock right after exiting');
+  // Standing right outside the exited entrance for 5 full seconds must NOT trigger auto-enter
+  const eventsStay = [];
+  for (let i = 0; i < 300; i++) {
+    stepOverworld(state, 1 / 60, {}, eventsStay);
+  }
+  assert.ok(!eventsStay.some((e) => e.type === 'auto_interact' && e.kind === 'entrance'), 'Should not auto-re-enter exited cave without walking away');
+  assert.ok(state.player.autoExitLock, 'Lock should remain active while standing at entrance');
+
+  // Walk past REENTER_CLEAR_DIST to clear the lock
+  state.player.x = (ent.tx + 0.5) * OW_TILE + OW_PLAYER.REENTER_CLEAR_DIST + 8;
+  state.player.y = (ent.ty + 0.5) * OW_TILE;
+  stepOverworld(state, 1 / 60, {}, []);
+  assert.equal(state.player.autoExitLock, null, 'Lock should clear once player moves away');
+
+  // Return to entrance: auto-enter should NOT fire at 0.9s, and SHOULD fire after AUTO_ENTER_SEC (1.5s)
+  state.player.x = (ent.tx + 0.5) * OW_TILE;
+  state.player.y = (ent.ty + 1.1) * OW_TILE;
+  const eventsEarly = [];
+  for (let i = 0; i < 54; i++) {
+    stepOverworld(state, 1 / 60, {}, eventsEarly);
+  }
+  assert.ok(!eventsEarly.some((e) => e.type === 'auto_interact' && e.kind === 'entrance'), 'Should not auto-enter before 0.9s');
+
+  const eventsFull = [];
+  for (let i = 0; i < 50; i++) {
+    stepOverworld(state, 1 / 60, {}, eventsFull);
+  }
+  assert.ok(eventsFull.some((e) => e.type === 'auto_interact' && e.kind === 'entrance'), 'Should auto-enter once AUTO_ENTER_SEC elapses');
+
+  // Resource auto-gather should NOT fire at 0.5s, and SHOULD fire after AUTO_GATHER_SEC (1.05s)
+  const node = state.world.nodes.find((n) => !n.depleted && Math.hypot(n.tx - state.world.spawn.tx, n.ty - state.world.spawn.ty) <= 10);
+  assert.ok(node, 'Expected a nearby resource node');
+  state.player.x = (node.tx + 0.5) * OW_TILE;
+  state.player.y = (node.ty + 0.5) * OW_TILE + 12;
+  const gEarly = [];
+  for (let i = 0; i < 30; i++) stepOverworld(state, 1 / 60, {}, gEarly);
+  assert.ok(!gEarly.some((e) => e.type === 'auto_interact' && e.kind === 'node'), 'Should not auto-gather at 0.5s');
+  const gFull = [];
+  for (let i = 0; i < 45; i++) stepOverworld(state, 1 / 60, {}, gFull);
+  assert.ok(gFull.some((e) => e.type === 'auto_interact' && e.kind === 'node'), 'Should auto-gather after AUTO_GATHER_SEC');
 });
 
 console.log(`\nAll ${passed} cave tests passed!`);
