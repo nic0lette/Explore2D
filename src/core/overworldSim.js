@@ -335,6 +335,33 @@ export function stepOverworld(state, dt, input, events) {
   }
 
   state.interactable = findNearestInteractable(state);
+
+  // Cozy Vampire Survivors / Brotato-style proximity auto-gather & auto-enter!
+  if (player.autoExitCooldown > 0) {
+    player.autoExitCooldown = Math.max(0, player.autoExitCooldown - dt);
+  }
+  const inter = state.interactable;
+  const allowAuto =
+    !state.placementMode &&
+    inter &&
+    (inter.kind === 'node' || inter.kind === 'satchel' || (inter.kind === 'entrance' && (player.autoExitCooldown || 0) <= 0));
+
+  if (allowAuto) {
+    const key = inter.kind === 'entrance' ? `ent:${inter.target.id}` : inter.kind === 'node' ? `node:${inter.target.id}` : `sat:${inter.target.id}`;
+    const duration = inter.kind === 'satchel' ? 0.3 : inter.kind === 'node' ? 0.48 : 0.85;
+    if (!player.autoInteract || player.autoInteract.key !== key) {
+      player.autoInteract = { key, progress: 0, x: inter.x, y: inter.y, kind: inter.kind };
+    }
+    player.autoInteract.x = inter.x;
+    player.autoInteract.y = inter.y;
+    player.autoInteract.progress += dt / duration;
+    if (player.autoInteract.progress >= 1) {
+      player.autoInteract = null;
+      events.push({ type: 'auto_interact', kind: inter.kind, x: inter.x, y: inter.y });
+    }
+  } else {
+    player.autoInteract = null;
+  }
 }
 
 export function performCozyRescue(state, events, reason = 'dozed_off') {

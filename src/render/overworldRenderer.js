@@ -480,15 +480,26 @@ export function createOverworldRenderer() {
       ctx.stroke();
     }
 
-    // 4. Contextual interactable halo
+    // 4. Contextual interactable halo + auto-gather/auto-enter progress ring
     if (state.interactable && !state.placementMode && !isTitle) {
       const it = state.interactable;
-      const r = 18 + Math.sin(t * 6) * 2.5;
-      ctx.strokeStyle = it.kind === 'entrance' ? '#ffe07a' : 'rgba(255, 248, 220, 0.8)';
-      ctx.lineWidth = 2.2;
+      const r = 19 + Math.sin(t * 6) * 2;
+      ctx.strokeStyle = it.kind === 'entrance' ? '#ffe07a' : 'rgba(255, 248, 220, 0.72)';
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(it.x, it.y, r, 0, Math.PI * 2);
       ctx.stroke();
+
+      const auto = state.player.autoInteract;
+      if (auto && auto.progress > 0.02) {
+        const clamped = Math.min(1, auto.progress);
+        ctx.strokeStyle = it.kind === 'entrance' ? '#5ef2db' : '#ffd86b';
+        ctx.lineWidth = 4.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(auto.x, auto.y, r + 4, -Math.PI / 2, -Math.PI / 2 + clamped * Math.PI * 2);
+        ctx.stroke();
+      }
     }
 
     // 5. Depth-sorted entities (nodes, structures, entrances, player)

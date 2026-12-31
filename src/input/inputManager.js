@@ -23,11 +23,17 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
   let queuedJumpRelease = false;
   let queuedAction = false;
 
+  let stickStartMs = 0;
+  let stickStartX = 0;
+  let stickStartY = 0;
+  let stickMoved = false;
+
   const uiCallbacks = {
     onCraft: null,
     onMap: null,
     onCancel: null,
-    onAnyInput: null
+    onAnyInput: null,
+    onTap: null
   };
 
   function updateStickVisual(active, dx = 0, dy = 0) {
@@ -53,11 +59,14 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
   }
 
   function updateStickPosition(clientX, clientY) {
+    if (Math.hypot(clientX - stickStartX, clientY - stickStartY) > 12) {
+      stickMoved = true;
+    }
     let dx = clientX - stickOriginX;
     let dy = clientY - stickOriginY;
     let dist = Math.hypot(dx, dy);
 
-    // Dynamic origin follow so rapid left<->right reversals stay instant
+    // Dynamic origin follow so rapid reversals stay instant
     const followLimit = maxRadius * 1.25;
     if (dist > followLimit && dist > 0.01) {
       const pull = dist - followLimit;
@@ -76,7 +85,10 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     updateStickVisual(true, nx * clamped, ny * clamped);
   }
 
-  function clearStick() {
+  function clearStick(allowTap = false, endX = stickStartX, endY = stickStartY) {
+    if (allowTap && !stickMoved && Date.now() - stickStartMs < 260) {
+      uiCallbacks.onTap?.(endX, endY);
+    }
     stickTouchId = null;
     stickPointerId = null;
     stickVecX = 0;
@@ -123,6 +135,10 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
       stickTouchId = touch.identifier;
       stickOriginX = touch.clientX;
       stickOriginY = touch.clientY;
+      stickStartX = touch.clientX;
+      stickStartY = touch.clientY;
+      stickStartMs = Date.now();
+      stickMoved = false;
       stickVecX = 0;
       stickVecY = 0;
       updateStickVisual(true, 0, 0);
@@ -138,8 +154,9 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     const onStickTouchEnd = (e) => {
       e.preventDefault();
       if (stickTouchId === null) return;
-      if (findTouchById(e.changedTouches, stickTouchId) || !findTouchById(e.touches, stickTouchId)) {
-        clearStick();
+      const ended = findTouchById(e.changedTouches, stickTouchId);
+      if (ended || !findTouchById(e.touches, stickTouchId)) {
+        clearStick(true, ended?.clientX ?? stickStartX, ended?.clientY ?? stickStartY);
       }
     };
     stickZoneEl.addEventListener('touchend', onStickTouchEnd, { passive: false });
@@ -154,6 +171,10 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
       stickPointerId = e.pointerId;
       stickOriginX = e.clientX;
       stickOriginY = e.clientY;
+      stickStartX = e.clientX;
+      stickStartY = e.clientY;
+      stickStartMs = Date.now();
+      stickMoved = false;
       stickVecX = 0;
       stickVecY = 0;
       try { stickZoneEl.setPointerCapture(e.pointerId); } catch {}
@@ -168,7 +189,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
 
     const onStickPointerEnd = (e) => {
       if (e.pointerType === 'touch' || e.pointerId !== stickPointerId) return;
-      clearStick();
+      clearStick(true, e.clientX, e.clientY);
     };
     stickZoneEl.addEventListener('pointerup', onStickPointerEnd);
     stickZoneEl.addEventListener('pointercancel', onStickPointerEnd);
@@ -245,7 +266,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
 
   const onWindowTouchEnd = (e) => {
     if (stickTouchId !== null && (findTouchById(e.changedTouches, stickTouchId) || !findTouchById(e.touches, stickTouchId))) {
-      clearStick();
+      clearStick(false);
     }
     if (jumpTouchId !== null && (findTouchById(e.changedTouches, jumpTouchId) || !findTouchById(e.touches, jumpTouchId))) {
       clearJump();
@@ -254,7 +275,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
 
   const onWindowPointerEnd = (e) => {
     if (e.pointerType === 'touch') return;
-    if (e.pointerId === stickPointerId) clearStick();
+    if (e.pointerId === stickPointerId) clearStick(false);
     if (e.pointerId === jumpPointerId) clearJump();
   };
 

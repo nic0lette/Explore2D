@@ -1,4 +1,4 @@
-const CACHE_NAME = 'explore2d-v3';
+const CACHE_NAME = 'explore2d-v4';
 
 const PRECACHE_ASSETS = [
   './',
@@ -18,10 +18,14 @@ const PRECACHE_ASSETS = [
   './src/core/dungeonGen.js',
   './src/core/overworldSim.js',
   './src/core/dungeonSim.js',
+  './src/core/digDungeon.js',
+  './src/core/driftDungeon.js',
   './src/core/gameState.js',
   './src/render/particles.js',
   './src/render/overworldRenderer.js',
   './src/render/dungeonRenderer.js',
+  './src/render/digRenderer.js',
+  './src/render/driftRenderer.js',
   './src/render/minimapRenderer.js',
   './src/input/inputManager.js',
   './src/audio/sfx.js'

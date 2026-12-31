@@ -70,7 +70,7 @@ function moveToward(state, txPx, tyPx, dt, stopDist = 26, steerBias = 0) {
 }
 
 function simulateRun(seed) {
-  const state = createGameState({ seed, mode: 'cozy' });
+  const state = createGameState({ seed, mode: 'cozy', caveStyle: 'platformer' });
   const dt = 0.2;
   const milestones = {};
   let minWarmth = state.warmth;

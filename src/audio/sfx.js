@@ -39,12 +39,37 @@ export function createAudio() {
     osc.stop(now + dur + 0.02);
   }
 
-  function play(eventType) {
+  const PENTATONIC = [392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+
+  function play(eventType, meta = {}) {
     if (muted) return;
     switch (eventType) {
       case 'gather':
       case 'pickup':
         tone(520 + Math.random() * 110, 0.11, 'triangle', 0.075, 760);
+        break;
+      case 'dig_dirt':
+        tone(170 + Math.random() * 35, 0.075, 'triangle', 0.06, 115);
+        break;
+      case 'dig_stone':
+        tone(280 + Math.random() * 40, 0.09, 'sine', 0.065, 190);
+        break;
+      case 'dig_moss':
+        tone(440, 0.12, 'sine', 0.06, 620);
+        break;
+      case 'dig_crystal':
+        tone(659.25, 0.15, 'triangle', 0.075, 987.77);
+        break;
+      case 'chime': {
+        const idx = Math.max(0, Math.min(PENTATONIC.length - 1, (meta.combo || 1) - 1));
+        tone(PENTATONIC[idx], 0.24, 'sine', 0.085);
+        break;
+      }
+      case 'spore_bounce':
+        tone(240, 0.18, 'sine', 0.09, 520);
+        break;
+      case 'splash':
+        tone(340, 0.1, 'sine', 0.045, 220);
         break;
       case 'jump':
         tone(250, 0.12, 'sine', 0.06, 440);

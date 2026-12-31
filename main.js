@@ -16,13 +16,17 @@ import {
   craftRecipe,
   eatBerry,
   exitDungeonInstant,
+  switchCaveStyle,
   serializeState,
   deserializeState
 } from './src/core/gameState.js';
+import { queueDigTarget } from './src/core/digDungeon.js';
 import { getBiomeAt, getDayPhase, isNearLitFire } from './src/core/overworldSim.js';
 import { createParticleSystem } from './src/render/particles.js';
 import { createOverworldRenderer } from './src/render/overworldRenderer.js';
 import { createDungeonRenderer } from './src/render/dungeonRenderer.js';
+import { createDigRenderer } from './src/render/digRenderer.js';
+import { createDriftRenderer } from './src/render/driftRenderer.js';
 import { renderWorldMap } from './src/render/minimapRenderer.js';
 import { createAudio } from './src/audio/sfx.js';
 import { createInputManager } from './src/input/inputManager.js';
@@ -130,7 +134,12 @@ const btnVictoryNew = document.getElementById('btn-victory-new');
 const particles = createParticleSystem();
 const owRenderer = createOverworldRenderer();
 const dgRenderer = createDungeonRenderer();
+const digRenderer = createDigRenderer();
+const driftRenderer = createDriftRenderer();
 const audio = createAudio();
+const titleCaveGroup = document.getElementById('title-cave-style');
+const settingsCaveGroup = document.getElementById('settings-cave-style');
+let selectedCaveStyle = 'dig';
 const inputMgr = createInputManager(
   document.getElementById('stick-zone'),
   document.getElementById('stick-base'),
@@ -139,6 +148,16 @@ const inputMgr = createInputManager(
   btnAction,
   canvas
 );
+
+function syncCaveStyleButtons(style) {
+  selectedCaveStyle = style;
+  for (const group of [titleCaveGroup, settingsCaveGroup]) {
+    if (!group) continue;
+    for (const btn of group.querySelectorAll('.seg-btn')) {
+      btn.classList.toggle('active', btn.dataset.cave === style);
+    }
+  }
+}
 
 // Parse seed from URL hash if present
 function getHashSeed() {
@@ -149,7 +168,7 @@ function getHashSeed() {
 const initialSeed = getHashSeed() || makeSeedString();
 seedInput.value = initialSeed;
 
-let state = createGameState({ seed: initialSeed, mode: 'cozy' });
+let state = createGameState({ seed: initialSeed, mode: 'cozy', caveStyle: selectedCaveStyle });
 let isTitle = true;
 let toastTimer = 0;
 let saveTimer = 0;
@@ -291,8 +310,12 @@ function enterGame(newState) {
 
 function handleEvents(events) {
   for (const ev of events) {
-    audio.play(ev.type);
-    if (ev.type === 'gather') {
+    audio.play(ev.type, ev);
+    if (ev.type === 'auto_interact') {
+      const subEvs = [];
+      triggerAction(state, subEvs);
+      if (subEvs.length > 0) handleEvents(subEvs);
+    } else if (ev.type === 'gather') {
       const col = RESOURCE_META[ev.resource]?.color || '#ffe8a3';
       particles.emit(ev.x, ev.y, { count: 10, color: col, speed: 68, life: 0.45 });
       particles.addCallout(ev.x, ev.y - 10, `+${ev.amount} ${RESOURCE_META[ev.resource]?.label || ev.resource}`, '#fff6da');
@@ -300,6 +323,17 @@ function handleEvents(events) {
       const col = RESOURCE_META[ev.resource]?.color || '#ffe8a3';
       particles.emit(ev.x, ev.y, { count: 9, color: col, speed: 62, life: 0.42 });
       particles.addCallout(ev.x, ev.y - 8, `+${ev.amount} ${RESOURCE_META[ev.resource]?.label || ev.resource}`, col);
+    } else if (ev.type === 'chime') {
+      const col = RESOURCE_META[ev.resource]?.color || '#ffe8a3';
+      particles.emit(ev.x, ev.y, { count: 12, color: col, speed: 75, life: 0.5, ring: true, size: 12 });
+      particles.addCallout(ev.x, ev.y - 12, `+${ev.amount} ${RESOURCE_META[ev.resource]?.label || ev.resource}`, col);
+    } else if (ev.type === 'dig_dirt' || ev.type === 'dig_stone' || ev.type === 'dig_moss' || ev.type === 'dig_crystal') {
+      const col = ev.type === 'dig_dirt' ? '#9e754d' : ev.type === 'dig_stone' ? '#a5aeb3' : ev.type === 'dig_moss' ? '#5ef2db' : '#bce8ff';
+      particles.emit(ev.x, ev.y, { count: 10, color: col, speed: 72, gravity: 180, life: 0.4 });
+    } else if (ev.type === 'spore_bounce') {
+      particles.emit(ev.x, ev.y, { count: 10, color: '#ffae94', speed: 80, life: 0.45, ring: true, size: 14 });
+    } else if (ev.type === 'splash') {
+      particles.emit(ev.x, ev.y, { count: 8, color: '#a8e4ff', speed: 55, life: 0.4 });
     } else if (ev.type === 'jump' || ev.type === 'doublejump' || ev.type === 'walljump') {
       particles.emit(ev.x, ev.y, { count: 7, color: '#efe8d5', speed: 46, life: 0.34, ring: ev.type === 'doublejump', size: ev.type === 'doublejump' ? 10 : 3 });
     } else if (ev.type === 'land') {
@@ -309,17 +343,17 @@ function handleEvents(events) {
     } else if (ev.type === 'crumble_break') {
       particles.emit((ev.tx + 0.5) * DG_TILE, (ev.ty + 0.3) * DG_TILE, { count: 10, color: '#b59268', speed: 70, gravity: 280, life: 0.55 });
     } else if (ev.type === 'switch') {
-      const sx = (ev.tx + 0.5) * DG_TILE;
-      const sy = (ev.ty + 0.5) * DG_TILE;
+      const sx = ev.x ?? (ev.tx + 0.5) * DG_TILE;
+      const sy = ev.y ?? (ev.ty + 0.5) * DG_TILE;
       particles.emit(sx, sy, { count: 16, color: '#69f2df', speed: 100, life: 0.55 });
-      if (state.activeDungeon) {
+      if (state.activeDungeon?.gates && state.activeDungeon.style === 'platformer') {
         for (const g of state.activeDungeon.gates) {
           if (g.switchId === ev.switchId) {
             particles.addPulse(sx, sy, (g.tx + 0.5) * DG_TILE, (g.ty + g.height * 0.5) * DG_TILE, '#69f2df');
           }
         }
       }
-      showToast('Gate Unlocked!');
+      showToast(state.activeDungeon?.style === 'drift' ? 'Root Curtain Opened!' : 'Gate Unlocked!');
     } else if (ev.type === 'checkpoint') {
       particles.emit((ev.tx + 0.5) * DG_TILE, (ev.ty + 0.3) * DG_TILE, { count: 14, color: '#ffd86b', speed: 72, life: 0.55 });
       showToast('Lantern Lit — Checkpoint');
@@ -350,7 +384,8 @@ function handleEvents(events) {
       saveGame();
     } else if (ev.type === 'enter_dungeon') {
       particles.clear();
-      showToast(`${TIER_INFO[ev.entrance.tier].name} (Tier ${ev.entrance.tier})`, 2.2);
+      const sLabel = ev.style === 'dig' ? 'Tap-to-Dig' : ev.style === 'drift' ? 'Lantern Drift' : 'Platform';
+      showToast(`${TIER_INFO[ev.entrance.tier].name} · ${sLabel}`, 2.2);
     } else if (ev.type === 'exit_dungeon') {
       particles.clear();
       saveGame();
@@ -458,22 +493,31 @@ function syncHud(force = false) {
     btnLeaveDungeon.classList.add('hidden');
   } else {
     const dg = state.activeDungeon;
+    const style = dg?.style || 'platformer';
     biomeLabel.textContent = `Tier ${dg?.tier || 1} Vault`;
     dungeonBanner.classList.remove('hidden');
     dungeonTitle.textContent = dg ? `${dg.name}` : 'Vault';
     if (dg?.relicCollected) {
-      dungeonHint.textContent = 'Relic claimed — find Portal';
+      dungeonHint.textContent = 'Relic claimed — return to Portal';
+    } else if (style === 'dig') {
+      dungeonHint.textContent = state.gear.lantern ? 'Tap blocks to dig & descend' : 'Tap blocks to dig (Lantern reveals veins)';
+    } else if (style === 'drift') {
+      dungeonHint.textContent = 'Drag anywhere to glide & ring the bell';
     } else if (dg?.darkZones?.length > 0 && !state.gear.lantern) {
       dungeonHint.textContent = 'Need Moss Lantern for shimmer ledges';
     } else {
       dungeonHint.textContent = `Claim ${RESOURCE_META[dg?.reward]?.label || 'Relic'}`;
     }
     minimapWrap.classList.add('hidden');
-    btnJump.classList.remove('hidden');
     btnLeaveDungeon.classList.remove('hidden');
-    if (state.gear.glider) jumpLabel.textContent = 'Jump / Glide';
-    else if (state.gear.spring_boots) jumpLabel.textContent = '2× Jump';
-    else jumpLabel.textContent = 'Jump';
+    if (style === 'platformer') {
+      btnJump.classList.remove('hidden');
+      if (state.gear.glider) jumpLabel.textContent = 'Jump / Glide';
+      else if (state.gear.spring_boots) jumpLabel.textContent = '2× Jump';
+      else jumpLabel.textContent = 'Jump';
+    } else {
+      btnJump.classList.add('hidden');
+    }
   }
 
   // Vitals
@@ -496,7 +540,8 @@ function syncHud(force = false) {
   } else {
     placementBar.classList.add('hidden');
     if (state.scene === 'dungeon') {
-      if (state.dgPlayer?.nearPortal) {
+      const nearPortal = Boolean(state.dgPlayer?.nearPortal || state.activeDungeon?.player?.nearPortal);
+      if (nearPortal) {
         btnAction.classList.remove('hidden');
         actionLabel.textContent = 'Leave';
       } else {
@@ -572,22 +617,41 @@ btnContinue.addEventListener('click', () => {
   try {
     const loaded = deserializeState(localStorage.getItem(SAVE_KEY));
     if (loaded) {
+      syncCaveStyleButtons(loaded.caveStyle || 'dig');
       enterGame(loaded);
       return;
     }
   } catch {}
-  enterGame(createGameState({ seed: seedInput.value.trim() || makeSeedString(), mode: 'cozy' }));
+  enterGame(createGameState({ seed: seedInput.value.trim() || makeSeedString(), mode: 'cozy', caveStyle: selectedCaveStyle }));
 });
 
 btnPlayCozy.addEventListener('click', () => {
   audio.unlock();
-  enterGame(createGameState({ seed: seedInput.value.trim() || makeSeedString(), mode: 'cozy' }));
+  enterGame(createGameState({ seed: seedInput.value.trim() || makeSeedString(), mode: 'cozy', caveStyle: selectedCaveStyle }));
 });
 
 btnPlayExplorer.addEventListener('click', () => {
   audio.unlock();
-  enterGame(createGameState({ seed: seedInput.value.trim() || makeSeedString(), mode: 'explorer' }));
+  enterGame(createGameState({ seed: seedInput.value.trim() || makeSeedString(), mode: 'explorer', caveStyle: selectedCaveStyle }));
 });
+
+for (const group of [titleCaveGroup, settingsCaveGroup]) {
+  if (!group) continue;
+  group.addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn || !btn.dataset.cave) return;
+    const style = btn.dataset.cave;
+    syncCaveStyleButtons(style);
+    const evs = [];
+    switchCaveStyle(state, style, evs);
+    if (evs.length > 0) handleEvents(evs);
+    saveGame();
+    syncHud(true);
+    if (group === settingsCaveGroup && state.scene === 'dungeon') {
+      closeAllModals();
+    }
+  });
+}
 
 let lastEatTouchMs = 0;
 const doEatBerry = () => {
@@ -648,6 +712,7 @@ const openSettings = () => {
   if (!open) {
     btnToggleMode.textContent = state.mode === 'cozy' ? 'Cozy Survival' : 'Explorer Mode';
     settingsSeed.textContent = state.seed;
+    syncCaveStyleButtons(state.caveStyle || 'dig');
     settingsModal.classList.remove('hidden');
     state.paused = true;
   }
@@ -682,7 +747,7 @@ btnCopySeed.addEventListener('click', async () => {
 btnNewWorld.addEventListener('click', () => {
   const nextSeed = makeSeedString();
   seedInput.value = nextSeed;
-  enterGame(createGameState({ seed: nextSeed, mode: state.mode }));
+  enterGame(createGameState({ seed: nextSeed, mode: state.mode, caveStyle: state.caveStyle }));
   showToast(`New world: ${nextSeed}`);
 });
 
@@ -718,7 +783,7 @@ btnVictoryContinue.addEventListener('click', closeAllModals);
 btnVictoryNew.addEventListener('click', () => {
   const nextSeed = makeSeedString();
   seedInput.value = nextSeed;
-  enterGame(createGameState({ seed: nextSeed, mode: state.mode }));
+  enterGame(createGameState({ seed: nextSeed, mode: state.mode, caveStyle: state.caveStyle }));
 });
 
 // Close modals on backdrop tap
@@ -732,6 +797,13 @@ inputMgr.setCallbacks({
   onAnyInput: () => audio.unlock(),
   onCraft: openCraft,
   onMap: openMap,
+  onTap: (x, y) => {
+    if (isTitle || anyModalOpen() || state.transition.active) return;
+    if (state.scene === 'dungeon' && state.activeDungeon?.style === 'dig') {
+      const { tx, ty } = digRenderer.screenToTile(x, y);
+      queueDigTarget(state, tx, ty);
+    }
+  },
   onCancel: () => {
     if (state.placementMode) {
       state.placementMode = null;
@@ -819,7 +891,14 @@ function frame(nowMs) {
   if (isTitle || state.scene === 'overworld') {
     owRenderer.render(ctx, viewW, viewH, state, particles, simTime, isTitle);
   } else {
-    dgRenderer.render(ctx, viewW, viewH, state, particles, simTime);
+    const style = state.activeDungeon?.style || 'platformer';
+    if (style === 'dig') {
+      digRenderer.render(ctx, viewW, viewH, state, particles, simTime);
+    } else if (style === 'drift') {
+      driftRenderer.render(ctx, viewW, viewH, state, particles, simTime);
+    } else {
+      dgRenderer.render(ctx, viewW, viewH, state, particles, simTime);
+    }
   }
 
   // Smooth fade transition between surface & dungeon
