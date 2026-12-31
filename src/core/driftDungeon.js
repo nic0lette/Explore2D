@@ -26,8 +26,9 @@ export function generateDriftCave(worldSeed, entranceId, tier = 1) {
   const darkBands = []; // misty atmospheric bands widened by Moss Lantern
 
   const spawn = { x: width * 0.5, y: 110 };
-  const relicPos = { x: width * 0.5, y: height - 125 };
+  const relicPos = { x: width * 0.5, y: height - 82 };
   const portalPos = { x: relicPos.x, y: relicPos.y };
+  const gateY = height - 265;
 
   // Build organic winding path centerline so every cavern is effortlessly navigable
   const pathPoints = [];
@@ -56,19 +57,20 @@ export function generateDriftCave(worldSeed, entranceId, tier = 1) {
     return best;
   }
 
-  // Place gentle rounded stone islands outside the guaranteed clear center corridor
+  // Place gentle rounded stone islands outside the guaranteed clear center corridor & strictly above the gate corridor
   const islandCount = 12 + tier * 4;
   for (let tries = 0; tries < islandCount * 14 && islands.length < islandCount; tries++) {
     const ix = randRange(rng, 70, width - 70);
-    const iy = randRange(rng, 250, height - 240);
+    const iy = randRange(rng, 250, gateY - 190);
     const ir = randRange(rng, 34, 62);
     if (distToCenterPath(ix, iy) < ir + 68) continue;
     if (islands.some((o) => Math.hypot(ix - o.x, iy - o.y) < ir + o.r + 36)) continue;
     islands.push({ x: ix, y: iy, r: ir });
   }
 
-  // Place swirling wind currents guiding the flow down the cavern!
+  // Place swirling wind currents guiding the flow down the cavern (strictly above gate corridor)
   for (let i = 1; i < pathPoints.length - 1; i++) {
+    if (pathPoints[i].y > gateY - 150) continue;
     const a = pathPoints[i - 1];
     const b = pathPoints[i + 1];
     const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
@@ -82,16 +84,22 @@ export function generateDriftCave(worldSeed, entranceId, tier = 1) {
     });
   }
 
-  // Place luminous bouncy spore pads near corners/turns
+  // Place luminous bouncy spore pads near corners/turns strictly above the gate corridor
+  const upperPoints = pathPoints.filter((pt) => pt.y < gateY - 170 && pt.y > 160);
+  const sporeSource = upperPoints.length > 0 ? upperPoints : pathPoints.slice(1, -1);
   const sporeCount = 6 + tier * 2;
   for (let i = 0; i < sporeCount; i++) {
-    const segIdx = Math.min(pathPoints.length - 1, Math.floor((i + 0.5) * (pathPoints.length / sporeCount)));
-    const pt = pathPoints[segIdx];
-    const side = i % 2 === 0 ? -1 : 1;
-    const sx = Math.max(70, Math.min(width - 70, pt.x + side * randRange(rng, 58, 118)));
-    const sy = pt.y + randRange(rng, -35, 35);
-    if (islands.some((o) => Math.hypot(sx - o.x, sy - o.y) < o.r + 24)) continue;
-    spores.push({ id: `sp-${i}`, x: sx, y: sy, r: 22, pulse: 0 });
+    const segIdx = Math.min(sporeSource.length - 1, Math.floor((i + 0.5) * (sporeSource.length / sporeCount)));
+    const pt = sporeSource[segIdx];
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const side = (i + attempt) % 2 === 0 ? -1 : 1;
+      const sx = Math.max(70, Math.min(width - 70, pt.x + side * randRange(rng, 58, 128)));
+      const sy = Math.max(185, Math.min(gateY - 174, pt.y + randRange(rng, -55, 55)));
+      if (islands.some((o) => Math.hypot(sx - o.x, sy - o.y) < o.r + 24)) continue;
+      if (spores.some((s) => Math.hypot(sx - s.x, sy - s.y) < 44)) continue;
+      spores.push({ id: `sp-${i}`, x: sx, y: sy, r: 22, pulse: 0 });
+      break;
+    }
   }
 
   // Place floating musical chime motes along joyful arcs
@@ -116,33 +124,40 @@ export function generateDriftCave(worldSeed, entranceId, tier = 1) {
   }
 
   // Add 1 serene crystal bell chime unlocking a glowing root curtain above the sanctum
-  const gateY = height - 265;
   const bellX = Math.max(120, Math.min(width - 120, pathPoints[pathPoints.length - 2].x + (rng() < 0.5 ? -80 : 80)));
-  const bellY = gateY - 120;
+  const bellY = gateY - 82;
   gates.push({
     id: 'gate-1',
     y: gateY,
     bellX,
     bellY,
-    bellR: 20,
+    bellR: 24,
     open: false,
     alpha: 1
   });
 
-  // Guarantee 2 bouncy spore pads along the top of the root curtain so zero-gear players can bounce up to the bell
-  const gatePadSpots = [
-    { id: 'sp-gate-bell', x: bellX, y: gateY - 34 },
-    { id: 'sp-gate-alt', x: Math.max(84, Math.min(width - 84, width - bellX)), y: gateY - 34 }
-  ];
-  for (const pad of gatePadSpots) {
-    for (let i = islands.length - 1; i >= 0; i--) {
-      const o = islands[i];
-      if (Math.hypot(pad.x - o.x, pad.y - o.y) < o.r + 28) {
-        islands.splice(i, 1);
-      }
-    }
-    spores.push({ id: pad.id, x: pad.x, y: pad.y, r: 22, pulse: 0 });
+  // Safety filter: ensure nothing in the gate recovery corridor blocks or traps a rebounding player
+  for (let i = islands.length - 1; i >= 0; i--) {
+    if (islands[i].y + islands[i].r > gateY - 150) islands.splice(i, 1);
   }
+  for (let i = spores.length - 1; i >= 0; i--) {
+    if (spores[i].y + spores[i].r > gateY - 150) spores.splice(i, 1);
+  }
+  for (let i = currents.length - 1; i >= 0; i--) {
+    if (currents[i].vy > 0 && currents[i].y + currents[i].r > gateY - 140) currents.splice(i, 1);
+  }
+
+  // Dedicated rising updraft directly beneath the crystal bell for guaranteed zero-gear recovery
+  // (calms automatically once gate-1 opens so you glide smoothly into the Relic Sanctum)
+  currents.push({
+    id: 'cur-gate-bell',
+    gateId: 'gate-1',
+    x: bellX,
+    y: gateY - 56,
+    r: 105,
+    vx: 0,
+    vy: -320
+  });
 
   // Add atmospheric mist bands (softened & widened by Moss Lantern)
   if (tier >= 2) {
@@ -260,6 +275,7 @@ export function stepDriftCave(state, dt, input, events) {
   // Wind current influence
   let inCurrent = false;
   for (const c of cave.currents) {
+    if (c.gateId && cave.gates.some((g) => g.id === c.gateId && g.open)) continue;
     const d = Math.hypot(p.x - c.x, p.y - c.y);
     if (d < c.r) {
       inCurrent = true;
@@ -311,7 +327,7 @@ export function stepDriftCave(state, dt, input, events) {
     p.vy = Math.abs(p.vy) * 0.4;
   } else if (p.y > cave.height - 46 - DRIFT_RADIUS) {
     p.y = cave.height - 46 - DRIFT_RADIUS;
-    p.vy = -Math.abs(p.vy) * 0.4;
+    p.vy = -Math.max(45, Math.abs(p.vy) * 0.45);
   }
 
   // Soft stone island bounces (impossible to get stuck!)
@@ -330,6 +346,9 @@ export function stepDriftCave(state, dt, input, events) {
         const bounce = gear.wall_gloves ? 1.35 : 1.2;
         p.vx -= bounce * vn * nx;
         p.vy -= bounce * vn * ny;
+      }
+      if (Math.abs(nx) < 0.12 && ny < -0.5) {
+        p.vx += (p.x >= isl.x ? 1 : -1) * 55;
       }
       if (gear.wall_gloves && ny < -0.2) {
         p.vy = Math.min(p.vy, -135);
@@ -360,12 +379,12 @@ export function stepDriftCave(state, dt, input, events) {
   // Crystal bell & soft root curtain gate
   for (const g of cave.gates) {
     if (!g.open) {
-      if (Math.hypot(p.x - g.bellX, p.y - g.bellY) <= g.bellR + DRIFT_RADIUS + 8) {
+      if (Math.hypot(p.x - g.bellX, p.y - g.bellY) <= g.bellR + DRIFT_RADIUS + 14) {
         g.open = true;
         events.push({ type: 'switch', switchId: g.id, tx: g.bellX / 32, ty: g.bellY / 32, gateIds: [g.id], x: g.bellX, y: g.bellY });
-      } else if (p.y > g.y - DRIFT_RADIUS - 6 && p.y < g.y + 18) {
+      } else if (p.y > g.y - DRIFT_RADIUS - 6) {
         p.y = g.y - DRIFT_RADIUS - 6;
-        p.vy = -Math.max(325, Math.abs(p.vy) * 0.85);
+        p.vy = -Math.max(380, Math.abs(p.vy) * 0.9);
         events.push({ type: 'spore_bounce', x: p.x, y: g.y });
       }
     } else if (g.alpha > 0) {
@@ -397,7 +416,7 @@ export function stepDriftCave(state, dt, input, events) {
   }
 
   // Relic Sanctum claim!
-  if (!cave.relicCollected && Math.hypot(p.x - cave.relicPos.x, p.y - cave.relicPos.y) <= DRIFT_RADIUS + 26) {
+  if (!cave.relicCollected && Math.hypot(p.x - cave.relicPos.x, p.y - cave.relicPos.y) <= DRIFT_RADIUS + 34) {
     cave.relicCollected = true;
     state.inventory[cave.reward] = (state.inventory[cave.reward] || 0) + cave.rewardCount;
     if (cave.reward === RESOURCE.SUNSTONE) {
@@ -425,7 +444,7 @@ export function stepDriftCave(state, dt, input, events) {
   }
 
   // Bottom-only exit portal (blooms at the Relic Sanctum once claimed)
-  p.nearPortal = Boolean(cave.relicCollected && Math.hypot(p.x - cave.relicPos.x, p.y - cave.relicPos.y) <= 56);
+  p.nearPortal = Boolean(cave.relicCollected && Math.hypot(p.x - cave.relicPos.x, p.y - cave.relicPos.y) <= 64);
 
   // Gentle cozy survival clock
   if (state.mode === 'cozy') {

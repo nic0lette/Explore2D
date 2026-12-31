@@ -172,6 +172,8 @@ test('Lantern Drift uses bottom-only exit, gravity-driven upgrades, and non-soft
   assert.equal(c0.portalPos.y, c0.relicPos.y, 'Drift exit portal Y should match bottom relic');
   assert.equal(c0.player.nearPortal, false, 'Player must not start near exit portal');
 
+  c0.gates[0].open = true;
+  c0.gates[0].alpha = 0;
   c0.player.x = c0.relicPos.x;
   c0.player.y = c0.relicPos.y;
   stepDriftCave(baseCheck, 1 / 60, {}, []);
@@ -218,6 +220,106 @@ test('Lantern Drift uses bottom-only exit, gravity-driven upgrades, and non-soft
     minY = Math.min(minY, bc.player.y);
   }
   assert.ok(minY <= g.bellY + 20, `Expected root curtain bounce to reach bell height (minY=${minY.toFixed(1)}, bellY=${g.bellY})`);
+});
+
+test('Lantern Drift zero-gear horizontal-only recovery & full playthrough (480 cave runs)', () => {
+  // 1. Worst-case bottom floor recovery (50 seeds x 4 tiers = 200 caves)
+  for (let s = 1; s <= 50; s++) {
+    for (let tier = 1; tier <= 4; tier++) {
+      const state = createGameState({ seed: `drift-floor-${s}`, caveStyle: 'drift' });
+      const cave = generateDriftCave(state.seed, `t${tier}-1`, tier);
+      state.activeDungeon = cave;
+      state.scene = 'dungeon';
+      cave.gates[0].open = true;
+      cave.gates[0].alpha = 0;
+      cave.player.x = 48;
+      cave.player.y = cave.height - 62;
+      cave.player.vx = 0;
+      cave.player.vy = 0;
+      let ok = false;
+      for (let i = 0; i < 240; i++) {
+        stepDriftCave(state, 1 / 60, { moveX: 1, moveY: 0 }, []);
+        if (cave.relicCollected && cave.player.nearPortal) {
+          ok = true;
+          break;
+        }
+      }
+      assert.ok(ok, `Floor recovery failed seed=${s} tier=${tier} x=${cave.player.x.toFixed(1)} y=${cave.player.y.toFixed(1)} relic=${cave.relicCollected} portal=${cave.player.nearPortal}`);
+    }
+  }
+
+  // 2. Worst-case missed-bell recovery (50 seeds x 4 tiers = 200 caves)
+  for (let s = 1; s <= 50; s++) {
+    for (let tier = 1; tier <= 4; tier++) {
+      const state = createGameState({ seed: `drift-bell-${s}`, caveStyle: 'drift' });
+      const cave = generateDriftCave(state.seed, `t${tier}-1`, tier);
+      state.activeDungeon = cave;
+      state.scene = 'dungeon';
+      const g = cave.gates[0];
+      cave.player.x = cave.width - g.bellX;
+      cave.player.y = g.y - 10;
+      cave.player.vx = 0;
+      cave.player.vy = 0;
+      for (let i = 0; i < 360; i++) {
+        const dx = g.bellX - cave.player.x;
+        const moveX = Math.abs(dx) < 6 ? 0 : dx > 0 ? 1 : -1;
+        stepDriftCave(state, 1 / 60, { moveX, moveY: 0 }, []);
+        if (g.open) break;
+      }
+      assert.ok(g.open, `Missed-bell recovery failed seed=${s} tier=${tier} x=${cave.player.x.toFixed(1)} y=${cave.player.y.toFixed(1)} bell=(${g.bellX.toFixed(1)},${g.bellY.toFixed(1)})`);
+    }
+  }
+
+  // 3. Full top-to-bottom zero-gear playthrough (20 seeds x 4 tiers = 80 caves)
+  for (let s = 1; s <= 20; s++) {
+    for (let tier = 1; tier <= 4; tier++) {
+      const state = createGameState({ seed: `drift-full-${s}`, caveStyle: 'drift' });
+      const cave = generateDriftCave(state.seed, `t${tier}-1`, tier);
+      state.activeDungeon = cave;
+      state.scene = 'dungeon';
+      const g = cave.gates[0];
+      let done = false;
+      let maxY = 0;
+      let stallTicks = 0;
+      let dodgeTicks = 0;
+      let dodgeDir = 1;
+      for (let i = 0; i < 2400; i++) {
+        const p = cave.player;
+        const target = g.open
+          ? cave.relicPos
+          : p.y >= g.y - 140
+            ? { x: g.bellX, y: g.bellY }
+            : cave.pathPoints.find((pt) => pt.y > p.y + 45) || { x: g.bellX, y: g.bellY };
+        let moveX;
+        if (!g.open && p.y < g.y - 140) {
+          if (p.y > maxY + 25) {
+            maxY = p.y;
+            stallTicks = 0;
+          } else {
+            stallTicks++;
+            if (stallTicks > 120) {
+              stallTicks = 0;
+              dodgeTicks = 45;
+              dodgeDir *= -1;
+            }
+          }
+        }
+        if (dodgeTicks > 0) {
+          dodgeTicks--;
+          moveX = dodgeDir;
+        } else {
+          const dx = target.x - p.x;
+          moveX = Math.abs(dx) < 6 ? 0 : dx > 0 ? 1 : -1;
+        }
+        stepDriftCave(state, 1 / 60, { moveX, moveY: 0 }, []);
+        if (g.open && cave.relicCollected && cave.player.nearPortal) {
+          done = true;
+          break;
+        }
+      }
+      assert.ok(done, `Full zero-gear playthrough failed seed=${s} tier=${tier} open=${g.open} relic=${cave.relicCollected} portal=${cave.player.nearPortal} pos=(${cave.player.x.toFixed(1)},${cave.player.y.toFixed(1)})`);
+    }
+  }
 });
 
 console.log(`\nAll ${passed} cave tests passed!`);

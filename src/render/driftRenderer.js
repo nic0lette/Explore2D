@@ -97,6 +97,7 @@ export function createDriftRenderer() {
 
     // 2. Wind current ribbons
     for (const c of cave.currents) {
+      if (c.gateId && cave.gates.some((g) => g.id === c.gateId && g.open)) continue;
       const ang = Math.atan2(c.vy, c.vx);
       ctx.save();
       ctx.translate(c.x, c.y);
