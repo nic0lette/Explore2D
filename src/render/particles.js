@@ -30,7 +30,8 @@ export function createParticleSystem() {
         life: life * (0.75 + Math.random() * 0.5),
         maxLife: life,
         gravity,
-        ring: Boolean(opts.ring)
+        ring: Boolean(opts.ring),
+        streak: Boolean(opts.streak)
       });
     }
     // Keep pool lean for mobile 60fps
@@ -58,7 +59,8 @@ export function createParticleSystem() {
       const p = particles[i];
       p.life -= dt;
       if (p.life <= 0) {
-        particles.splice(i, 1);
+        const last = particles.pop();
+        if (i < particles.length) particles[i] = last;
         continue;
       }
       p.vy += p.gravity * dt;
@@ -70,13 +72,19 @@ export function createParticleSystem() {
       const c = callouts[i];
       c.life -= dt;
       c.y -= 26 * dt;
-      if (c.life <= 0) callouts.splice(i, 1);
+      if (c.life <= 0) {
+        const last = callouts.pop();
+        if (i < callouts.length) callouts[i] = last;
+      }
     }
 
     for (let i = pulses.length - 1; i >= 0; i--) {
       const pl = pulses[i];
       pl.life -= dt;
-      if (pl.life <= 0) pulses.splice(i, 1);
+      if (pl.life <= 0) {
+        const last = pulses.pop();
+        if (i < pulses.length) pulses[i] = last;
+      }
     }
   }
 
@@ -86,9 +94,17 @@ export function createParticleSystem() {
       ctx.globalAlpha = alpha;
       if (p.ring) {
         ctx.strokeStyle = p.color;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * (1.8 - alpha * 1.2), 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.size * (1.85 - alpha * 1.15), 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (p.streak) {
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = Math.max(1.2, p.size * 0.65);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.vx * 0.045, p.y - p.vy * 0.045);
         ctx.stroke();
       } else {
         ctx.fillStyle = p.color;

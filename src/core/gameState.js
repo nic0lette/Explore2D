@@ -8,9 +8,11 @@ import {
   SURVIVAL,
   STRUCTURE,
   RESOURCE,
-  OW_PLAYER
+  OW_PLAYER,
+  HEARTH_TIERS,
+  WEATHER_TYPES
 } from './constants.js';
-import { RECIPES, RECIPE_BY_ID, canAfford, spendCost } from './recipes.js';
+import { RECIPES, RECIPE_BY_ID, canAfford, spendCost, getNextHearthUpgrade } from './recipes.js';
 import { generateOverworld, tileIndex } from './worldGen.js';
 import {
   stepOverworld,
@@ -18,7 +20,8 @@ import {
   getPlacementTile,
   isNearLitFire,
   revealFog,
-  performCozyRescue
+  performCozyRescue,
+  gatherNode
 } from './overworldSim.js';
 import { generateDriftCave, stepDriftCave } from './driftDungeon.js';
 
@@ -44,6 +47,22 @@ export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy' } = {})
     energy: SURVIVAL.MAX_ENERGY,
     hasSunstone: false,
     victoryShown: false,
+    hearthLevel: 1,
+    caveMastery: {},
+    solvedShrines: new Set(),
+    weather: {
+      type: WEATHER_TYPES.CALM,
+      timer: 32,
+      windX: 0.8,
+      windY: -0.6,
+      starfalls: [],
+      sunbeams: []
+    },
+    buffs: {
+      hearthBlessing: 0,
+      tailwind: 0,
+      flowElixir: 0
+    },
     world,
     player: {
       x: startX,
@@ -57,7 +76,25 @@ export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy' } = {})
       climbing: false,
       nearFire: true,
       walkPhase: 0,
-      autoInteract: null
+      autoInteract: null,
+      dashTimer: 0,
+      dashCooldown: 0,
+      dashDirX: 0,
+      dashDirY: 1,
+      hopActive: false,
+      hopFromX: 0,
+      hopFromY: 0,
+      hopToX: 0,
+      hopToY: 0,
+      hopProgress: 0,
+      pingTimer: 0,
+      pingRadius: 0,
+      pingX: 0,
+      pingY: 0,
+      forageStreak: 0,
+      forageTimer: 0,
+      streakGatherCount: 0,
+      squash: 0
     },
     inventory: {
       [RESOURCE.WOOD]: 2,
@@ -76,20 +113,26 @@ export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy' } = {})
       cloak: false,
       wall_gloves: false,
       spring_boots: false,
-      glider: false
+      glider: false,
+      resonance_charm: false
     },
     clearedDungeons: new Set(),
     activeDungeon: null,
     activeEntrance: null,
     dgPlayer: null,
     interactable: null,
-    placementMode: null, // null | 'campfire' | 'bridge' | 'waystone'
+    placementMode: null, // null | 'campfire' | 'bridge' | 'waystone' | 'wind_chime'
     stats: {
       gathered: 0,
       crafted: 0,
       structuresBuilt: 0,
       dungeonsCleared: 0,
-      rescues: 0
+      rescues: 0,
+      wispsCaught: 0,
+      shrinesSolved: 0,
+      starfallsCollected: 0,
+      maxForageStreak: 0,
+      dashes: 0
     },
     transition: { active: false, phase: 'idle', alpha: 0, onMid: null },
     paused: false
@@ -102,7 +145,15 @@ export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy' } = {})
 export function enterDungeonInstant(state, entrance, events = []) {
   const dg = generateDriftCave(state.seed, entrance.id, entrance.tier);
   if (state.clearedDungeons.has(entrance.id)) {
-    dg.relicCollected = true;
+    dg.isMasteryRun = true;
+    dg.relicCollected = false;
+  } else {
+    dg.isMasteryRun = false;
+  }
+  if ((state.buffs?.flowElixir || 0) > 0 && dg.player) {
+    dg.player.flowCombo = Math.max(dg.player.flowCombo || 0, 3);
+    dg.player.flowTimer = 4.0;
+    dg.player.peakCombo = Math.max(dg.player.peakCombo || 0, 3);
   }
   state.dgPlayer = null;
   state.activeDungeon = dg;
@@ -111,7 +162,7 @@ export function enterDungeonInstant(state, entrance, events = []) {
   state.placementMode = null;
   state.player.autoInteract = null;
   state.player.autoExitLock = null;
-  events.push({ type: 'enter_dungeon', entrance, dungeon: dg, style: 'drift' });
+  events.push({ type: 'enter_dungeon', entrance, dungeon: dg, style: 'drift', isMasteryRun: dg.isMasteryRun });
 }
 
 export function exitDungeonInstant(state, events = []) {
@@ -170,14 +221,9 @@ export function triggerAction(state, events = [], { instantTransition = false } 
   }
 
   if (inter.kind === 'node') {
-    const n = inter.target;
-    n.depleted = true;
-    n.regrowTimer = SURVIVAL.RESOURCE_REGROW_SEC;
-    state.inventory[n.type] = (state.inventory[n.type] || 0) + n.amount;
-    state.stats.gathered += n.amount;
-    events.push({ type: 'gather', resource: n.type, amount: n.amount, x: inter.x, y: inter.y });
+    const res = gatherNode(state, inter.target, events, { fromDash: false });
     state.interactable = findNearestInteractable(state);
-    return { ok: true, action: 'gather', resource: n.type, amount: n.amount };
+    return { ok: true, action: 'gather', resource: res.resource, amount: res.amount };
   }
 
   if (inter.kind === 'entrance') {
@@ -190,6 +236,18 @@ export function triggerAction(state, events = [], { instantTransition = false } 
   }
 
   if (inter.kind === 'waystone') {
+    const waystones = state.world.structures.filter((s) => s.type === STRUCTURE.WAYSTONE);
+    if ((state.hearthLevel || 1) >= 3 && waystones.length >= 2) {
+      const nodes = [state.world.structures[0], ...waystones];
+      const curIdx = nodes.findIndex((s) => s.id === inter.target.id);
+      const next = nodes[(curIdx + 1) % nodes.length];
+      state.player.x = (next.tx + 0.5) * OW_TILE;
+      state.player.y = (next.ty + 1.2) * OW_TILE;
+      state.player.autoExitLock = null;
+      state.player.autoInteract = null;
+      events.push({ type: 'warp_home', x: state.player.x, y: state.player.y, target: next.type });
+      return { ok: true, action: 'warp_network' };
+    }
     state.player.x = (state.world.spawn.tx + 0.5) * OW_TILE;
     state.player.y = (state.world.spawn.ty + 1.2) * OW_TILE;
     state.player.autoExitLock = null;
@@ -198,11 +256,50 @@ export function triggerAction(state, events = [], { instantTransition = false } 
     return { ok: true, action: 'warp_home' };
   }
 
+  if (inter.kind === 'hearth_warp') {
+    const waystones = state.world.structures.filter((s) => s.type === STRUCTURE.WAYSTONE);
+    if (waystones.length > 0) {
+      const next = waystones[0];
+      state.player.x = (next.tx + 0.5) * OW_TILE;
+      state.player.y = (next.ty + 1.2) * OW_TILE;
+      state.player.autoExitLock = null;
+      state.player.autoInteract = null;
+      events.push({ type: 'warp_home', x: state.player.x, y: state.player.y, target: 'waystone' });
+      return { ok: true, action: 'warp_network' };
+    }
+    return { ok: false, action: 'none' };
+  }
+
+  if (inter.kind === 'hearth_upgrade') {
+    return upgradeHearth(state, events);
+  }
+
   if (inter.kind === 'roast') {
     return craftRecipe(state, 'warm_treat', events);
   }
 
   return { ok: false, action: 'none' };
+}
+
+export function upgradeHearth(state, events = []) {
+  const next = getNextHearthUpgrade(state);
+  if (!next) return { ok: false, reason: 'max_level' };
+  if (!next.affordable) return { ok: false, reason: 'missing_resources' };
+  spendCost(state.inventory, next.cost);
+  state.hearthLevel = next.level;
+  state.stats.crafted += 1;
+  revealFog(state.world, state.world.spawn.tx, state.world.spawn.ty, Math.round(next.aura + 5));
+  if (next.level >= 2) {
+    state.buffs.hearthBlessing = Math.max(state.buffs.hearthBlessing || 0, 60);
+  }
+  events.push({
+    type: 'hearth_upgrade',
+    level: next.level,
+    name: next.name,
+    x: (state.world.spawn.tx + 0.5) * OW_TILE,
+    y: (state.world.spawn.ty + 0.5) * OW_TILE
+  });
+  return { ok: true, level: next.level, name: next.name };
 }
 
 export function eatBerry(state, events = []) {
@@ -221,7 +318,7 @@ export function craftRecipe(state, recipeId, events = []) {
   if (recipe.kind === 'gear' && state.gear[recipeId]) {
     return { ok: false, reason: 'already_crafted' };
   }
-  if (recipe.requiresNearFire && !isNearLitFire(state.world, state.player.x, state.player.y)) {
+  if (recipe.requiresNearFire && !isNearLitFire(state.world, state.player.x, state.player.y, state.hearthLevel)) {
     return { ok: false, reason: 'need_fire' };
   }
   if (!canAfford(state.inventory, recipe)) {
@@ -238,8 +335,14 @@ export function craftRecipe(state, recipeId, events = []) {
   state.stats.crafted += 1;
 
   if (recipe.kind === 'consumable') {
-    state.warmth = Math.min(SURVIVAL.MAX_WARMTH, state.warmth + SURVIVAL.WARM_TREAT_WARMTH);
-    state.energy = Math.min(SURVIVAL.MAX_ENERGY, state.energy + SURVIVAL.WARM_TREAT_ENERGY);
+    if (recipeId === 'sunbeam_brew') {
+      state.warmth = Math.min(SURVIVAL.MAX_WARMTH, state.warmth + 60);
+      state.energy = Math.min(SURVIVAL.MAX_ENERGY, state.energy + 60);
+      state.buffs.flowElixir = Math.max(state.buffs.flowElixir || 0, 90);
+    } else {
+      state.warmth = Math.min(SURVIVAL.MAX_WARMTH, state.warmth + SURVIVAL.WARM_TREAT_WARMTH);
+      state.energy = Math.min(SURVIVAL.MAX_ENERGY, state.energy + SURVIVAL.WARM_TREAT_ENERGY);
+    }
     events.push({ type: 'consume', recipeId, name: recipe.name, x: state.player.x, y: state.player.y });
     return { ok: true, action: 'consumed' };
   }
@@ -278,13 +381,16 @@ export function placeStructure(state, structureType, events = []) {
     type: structureType,
     tx: spot.tx,
     ty: spot.ty,
-    placedAt: state.elapsedSec
+    placedAt: state.elapsedSec,
+    chimeCd: 0
   };
   state.world.structures.push(st);
   if (structureType === STRUCTURE.WAYSTONE) {
     revealFog(state.world, spot.tx, spot.ty, OW_PLAYER.WAYSTONE_DISCOVER_RADIUS);
   } else if (structureType === STRUCTURE.CAMPFIRE) {
     revealFog(state.world, spot.tx, spot.ty, 7);
+  } else if (structureType === STRUCTURE.WIND_CHIME) {
+    revealFog(state.world, spot.tx, spot.ty, 6);
   }
   events.push({ type: 'structure_placed', structureType, tx: spot.tx, ty: spot.ty, structure: st });
   return { ok: true, structure: st };
@@ -352,6 +458,10 @@ export function serializeState(state) {
     energy: state.energy,
     hasSunstone: state.hasSunstone,
     victoryShown: state.victoryShown,
+    hearthLevel: state.hearthLevel || 1,
+    caveMastery: state.caveMastery || {},
+    solvedShrines: Array.from(state.solvedShrines || []),
+    buffs: state.buffs || { hearthBlessing: 0, tailwind: 0, flowElixir: 0 },
     player: {
       x: state.player.x,
       y: state.player.y,
@@ -381,6 +491,26 @@ export function deserializeState(rawJson) {
     state.energy = typeof data.energy === 'number' ? data.energy : SURVIVAL.MAX_ENERGY;
     state.hasSunstone = Boolean(data.hasSunstone);
     state.victoryShown = Boolean(data.victoryShown);
+    state.hearthLevel = Math.max(1, Math.min(4, Number(data.hearthLevel) || 1));
+    if (data.caveMastery && typeof data.caveMastery === 'object') {
+      state.caveMastery = { ...data.caveMastery };
+    }
+    if (Array.isArray(data.solvedShrines)) {
+      state.solvedShrines = new Set(data.solvedShrines);
+      for (const sh of state.world.shrines || []) {
+        if (state.solvedShrines.has(sh.id)) {
+          sh.solved = true;
+          for (const st of sh.stones) st.lit = true;
+        }
+      }
+    }
+    if (data.buffs && typeof data.buffs === 'object') {
+      state.buffs = {
+        hearthBlessing: Number(data.buffs.hearthBlessing) || 0,
+        tailwind: Number(data.buffs.tailwind) || 0,
+        flowElixir: Number(data.buffs.flowElixir) || 0
+      };
+    }
     if (data.player) {
       state.player.x = data.player.x;
       state.player.y = data.player.y;

@@ -114,6 +114,74 @@ export function createAudio() {
       case 'exit_dungeon':
         tone(220, 0.26, 'sine', 0.07, 380);
         break;
+      case 'dash':
+        tone(220, 0.14, 'triangle', 0.055, 420);
+        break;
+      case 'brook_hop':
+        tone(260, 0.18, 'sine', 0.075, 580);
+        tone(340, 0.12, 'triangle', 0.045, 220, 0.14);
+        break;
+      case 'lantern_pulse':
+        tone(392, 0.22, 'sine', 0.075, 587.33);
+        tone(587.33, 0.28, 'triangle', 0.05, 783.99, 0.04);
+        break;
+      case 'hoop': {
+        const idx = Math.max(0, Math.min(PENTATONIC.length - 1, (meta.combo || 2) % PENTATONIC.length));
+        tone(PENTATONIC[idx], 0.18, 'triangle', 0.085, PENTATONIC[idx] * 1.25);
+        tone(PENTATONIC[Math.min(PENTATONIC.length - 1, idx + 2)], 0.26, 'sine', 0.065, null, 0.06);
+        break;
+      }
+      case 'bud_bloom':
+        tone(523.25, 0.16, 'sine', 0.075);
+        tone(659.25, 0.18, 'sine', 0.075, null, 0.05);
+        tone(783.99, 0.24, 'triangle', 0.07, null, 0.10);
+        break;
+      case 'star_cache':
+        tone(523.25, 0.18, 'triangle', 0.08);
+        tone(659.25, 0.2, 'triangle', 0.08, null, 0.06);
+        tone(987.77, 0.34, 'sine', 0.085, null, 0.13);
+        break;
+      case 'surge_start':
+        tone(392.0, 0.32, 'sine', 0.085, 587.33);
+        tone(587.33, 0.42, 'triangle', 0.065, 783.99, 0.08);
+        break;
+      case 'forage_bonus': {
+        const idx = Math.max(0, Math.min(PENTATONIC.length - 1, (meta.streak || 3) - 1));
+        tone(PENTATONIC[idx], 0.16, 'triangle', 0.08);
+        tone(PENTATONIC[idx] * 1.25, 0.22, 'sine', 0.065, null, 0.06);
+        break;
+      }
+      case 'wisp_catch':
+        tone(659.25, 0.15, 'sine', 0.07, 880);
+        tone(987.77, 0.24, 'sine', 0.06, 1174.66, 0.06);
+        break;
+      case 'shrine_stone': {
+        const pitches = [392.0, 523.25, 659.25];
+        const f = pitches[Math.max(0, Math.min(2, (meta.stoneIndex || 1) - 1))];
+        tone(f, 0.32, 'triangle', 0.085);
+        break;
+      }
+      case 'shrine_complete':
+        tone(392.0, 0.24, 'triangle', 0.08);
+        tone(523.25, 0.26, 'triangle', 0.08, null, 0.08);
+        tone(659.25, 0.28, 'triangle', 0.085, null, 0.16);
+        tone(783.99, 0.46, 'sine', 0.095, null, 0.24);
+        break;
+      case 'starfall_pickup':
+        tone(783.99, 0.18, 'sine', 0.08, 1046.5);
+        tone(1174.66, 0.32, 'triangle', 0.07, null, 0.07);
+        break;
+      case 'wind_chime':
+        tone(880, 0.2, 'sine', 0.055);
+        tone(1046.5, 0.24, 'sine', 0.05, null, 0.05);
+        tone(1318.5, 0.28, 'sine', 0.045, null, 0.10);
+        break;
+      case 'hearth_upgrade':
+        tone(329.63, 0.24, 'triangle', 0.085);
+        tone(440.0, 0.26, 'triangle', 0.085, null, 0.09);
+        tone(523.25, 0.28, 'triangle', 0.09, null, 0.18);
+        tone(659.25, 0.48, 'sine', 0.1, null, 0.27);
+        break;
       case 'hazard_respawn':
       case 'rescue':
         tone(280, 0.25, 'sine', 0.06, 170);

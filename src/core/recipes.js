@@ -2,7 +2,7 @@
  * Crafting recipes for placeable surface structures, consumables, and gear.
  */
 
-import { RESOURCE, STRUCTURE } from './constants.js';
+import { RESOURCE, STRUCTURE, HEARTH_TIERS } from './constants.js';
 
 export const RECIPES = [
   // Placeable surface structures
@@ -36,7 +36,17 @@ export const RECIPES = [
     repeatable: true,
     icon: 'stone'
   },
-  // Consumable
+  {
+    id: 'wind_chime',
+    kind: 'structure',
+    structureType: STRUCTURE.WIND_CHIME,
+    name: 'Wind Chime Post',
+    desc: 'Pass near for 4s Tailwind (+30% speed) and instant Dash reset.',
+    cost: { [RESOURCE.WOOD]: 3, [RESOURCE.CRYSTAL]: 1 },
+    repeatable: true,
+    icon: 'chime'
+  },
+  // Consumables
   {
     id: 'warm_treat',
     kind: 'consumable',
@@ -47,12 +57,22 @@ export const RECIPES = [
     repeatable: true,
     icon: 'berry'
   },
+  {
+    id: 'sunbeam_brew',
+    kind: 'consumable',
+    name: 'Sunbeam Brew',
+    desc: '+60 Warmth/Energy & 90s Flow Elixir (+15% speed, start caves at ×3 combo).',
+    cost: { [RESOURCE.BERRY]: 2, [RESOURCE.CRYSTAL]: 1 },
+    requiresNearFire: true,
+    repeatable: true,
+    icon: 'brew'
+  },
   // Metroidvania + Survival gear
   {
     id: 'lantern',
     kind: 'gear',
     name: 'Moss Lantern',
-    desc: 'Lights misty caverns ahead, softens cavern fog, slows cold.',
+    desc: 'Lights misty caverns, widens Dash Ping & Pulse ring, slows cold.',
     cost: { [RESOURCE.WOOD]: 3, [RESOURCE.MOSS]: 3, [RESOURCE.AMBER_SHARD]: 2 },
     repeatable: false,
     icon: 'lantern'
@@ -61,7 +81,7 @@ export const RECIPES = [
     id: 'cloak',
     kind: 'gear',
     name: 'Traveler Cloak',
-    desc: 'Cuts cold drain by 60% and slows cave fall speed with sharper air carving.',
+    desc: 'Cuts cold drain by 60%, slows cave fall, and trims Pulse cooldown.',
     cost: { [RESOURCE.FIBER]: 5, [RESOURCE.MOSS]: 3, [RESOURCE.AMBER_SHARD]: 2 },
     repeatable: false,
     icon: 'cloak'
@@ -70,7 +90,7 @@ export const RECIPES = [
     id: 'wall_gloves',
     kind: 'gear',
     name: 'Wall-Grip Gloves',
-    desc: 'Climb highland ledges; slows wall slides with crisp kick-offs in caves.',
+    desc: 'Climb highland ledges; wall kicks refund 50% Pulse cooldown & +1 combo.',
     cost: { [RESOURCE.FIBER]: 4, [RESOURCE.STONE]: 3, [RESOURCE.ECHO_CRYSTAL]: 2 },
     repeatable: false,
     icon: 'gloves'
@@ -79,7 +99,7 @@ export const RECIPES = [
     id: 'spring_boots',
     kind: 'gear',
     name: 'Spring Boots',
-    desc: 'Brisker overworld footing and higher spore-pad bounces in caves.',
+    desc: 'Brook-Hop over water, -26% Dash cooldown, higher spore bounces.',
     cost: { [RESOURCE.STONE]: 4, [RESOURCE.FIBER]: 3, [RESOURCE.GALE_FEATHER]: 2 },
     repeatable: false,
     icon: 'boots'
@@ -88,25 +108,37 @@ export const RECIPES = [
     id: 'glider',
     kind: 'gear',
     name: 'Leaf Glider',
-    desc: 'Cross wind chasms; unlocks canopy slow-fall, updrafts, and climbing in caves.',
+    desc: 'Cross wind chasms, 1.45× wind-dash, canopy hover-climb & swoop Pulse.',
     cost: { [RESOURCE.WOOD]: 5, [RESOURCE.FIBER]: 4, [RESOURCE.GALE_FEATHER]: 3 },
     repeatable: false,
     icon: 'glider'
+  },
+  {
+    id: 'resonance_charm',
+    kind: 'gear',
+    name: 'Resonance Charm',
+    desc: 'Widens Pulse & Ping, stronger Surge magnet, +35% Forage Streak window.',
+    cost: { [RESOURCE.FIBER]: 4, [RESOURCE.MOSS]: 3, [RESOURCE.CRYSTAL]: 3, [RESOURCE.ECHO_CRYSTAL]: 1 },
+    repeatable: false,
+    icon: 'charm'
   }
 ];
 
 export const RECIPE_BY_ID = Object.fromEntries(RECIPES.map((r) => [r.id, r]));
 
-export function canAfford(inventory, recipe) {
-  for (const [res, amt] of Object.entries(recipe.cost)) {
+export function canAfford(inventory, recipeOrCost) {
+  const cost = recipeOrCost?.cost ?? recipeOrCost;
+  if (!cost) return false;
+  for (const [res, amt] of Object.entries(cost)) {
     if ((inventory[res] || 0) < amt) return false;
   }
   return true;
 }
 
-export function spendCost(inventory, recipe) {
-  if (!canAfford(inventory, recipe)) return false;
-  for (const [res, amt] of Object.entries(recipe.cost)) {
+export function spendCost(inventory, recipeOrCost) {
+  const cost = recipeOrCost?.cost ?? recipeOrCost;
+  if (!cost || !canAfford(inventory, cost)) return false;
+  for (const [res, amt] of Object.entries(cost)) {
     inventory[res] = (inventory[res] || 0) - amt;
   }
   return true;
@@ -119,4 +151,16 @@ export function missingItems(inventory, recipe) {
     if (have < amt) missing[res] = amt - have;
   }
   return missing;
+}
+
+export function getNextHearthUpgrade(state) {
+  const curLevel = state.hearthLevel || 1;
+  const next = HEARTH_TIERS[curLevel + 1];
+  if (!next) return null;
+  const cost = state.hasSunstone && next.sunstoneAltCost ? next.sunstoneAltCost : next.cost;
+  return {
+    ...next,
+    cost,
+    affordable: canAfford(state.inventory, cost)
+  };
 }

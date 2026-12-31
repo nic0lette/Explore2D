@@ -281,6 +281,8 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
 
   // Keyboard support for desktop testing & play
   const onKeyDown = (e) => {
+    const tag = e.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     const code = e.code;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
       e.preventDefault();
@@ -289,7 +291,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     uiCallbacks.onAnyInput?.();
     keys.add(code);
 
-    if (code === 'Space' || code === 'KeyZ') {
+    if (code === 'Space' || code === 'KeyZ' || code === 'ShiftLeft' || code === 'ShiftRight') {
       queuedJumpPress = true;
     } else if (code === 'KeyE' || code === 'KeyF' || code === 'Enter') {
       queuedAction = true;
@@ -305,7 +307,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
   const onKeyUp = (e) => {
     const code = e.code;
     keys.delete(code);
-    if (code === 'Space' || code === 'KeyZ') {
+    if (code === 'Space' || code === 'KeyZ' || code === 'ShiftLeft' || code === 'ShiftRight') {
       queuedJumpRelease = true;
     }
   };
@@ -341,7 +343,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     const curvedStickY = Math.abs(stickVecY) > 0.08 ? stickVecY : 0;
     const moveX = curvedStickX !== 0 ? curvedStickX : kx;
     const moveY = curvedStickY !== 0 ? curvedStickY : ky;
-    const jumpHeld = jumpHeldTouch || keys.has('Space') || keys.has('KeyZ');
+    const jumpHeld = jumpHeldTouch || keys.has('Space') || keys.has('KeyZ') || keys.has('ShiftLeft') || keys.has('ShiftRight');
 
     const snapshot = {
       moveX,
@@ -349,6 +351,8 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
       jumpHeld,
       jumpPressed: queuedJumpPress,
       jumpReleased: queuedJumpRelease,
+      pulseHeld: jumpHeld,
+      pulsePressed: queuedJumpPress,
       actionPressed: queuedAction
     };
 
@@ -361,6 +365,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
   return {
     readInput,
     triggerAction: () => { queuedAction = true; },
+    triggerPulse: () => { queuedJumpPress = true; },
     setCallbacks: (cbs) => Object.assign(uiCallbacks, cbs),
     destroy: () => {
       window.removeEventListener('keydown', onKeyDown);

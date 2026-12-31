@@ -10,7 +10,10 @@
     "test:caves": "node sim/test-caves.mjs",
     "sim:seeds": "node sim/verify-seeds.mjs",
     "sim:play": "node sim/simulate-playthrough.mjs",
+    "sim:cave-fun": "node sim/sim-cave-fun.mjs",
+    "sim:overworld-fun": "node sim/sim-overworld-fun.mjs",
+    "sim:tune": "node sim/tune-physics.mjs",
     "sim:pwa": "node sim/verify-pwa.mjs",
-    "sim:all": "npm test && npm run sim:seeds && npm run sim:play && npm run sim:pwa"
+    "sim:all": "npm test && npm run sim:seeds && npm run sim:play && npm run sim:cave-fun && npm run sim:overworld-fun && npm run sim:pwa"
   }
 }

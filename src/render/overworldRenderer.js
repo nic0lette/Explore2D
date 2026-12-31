@@ -1,9 +1,9 @@
 /**
  * Storybook top-down 2D overworld renderer.
  * Renders textured biome tiles, animated water ripples & wind currents,
- * swaying resource nodes, dungeon arches with tier glows, flickering campfires,
- * placement preview, ambient day/night darkness with warm radial light cutouts,
- * and an expressive explorer character with scarf and active gear cues.
+ * swaying resource nodes, Chime Shrines, Wind Chime Posts, evolving Hearth (Lv 1-4),
+ * roaming Ember/Guide Wisps, dynamic Weather & Starfall Shards, Dash/Ping/Brook-Hop juice,
+ * reusable zero-closure drawList, and 0.5x day/night lightCanvas cutouts.
  */
 
 import {
@@ -13,7 +13,7 @@ import {
   RESOURCE,
   STRUCTURE,
   TIER_INFO,
-  SURVIVAL
+  WEATHER_TYPES
 } from '../core/constants.js';
 import { tileIndex, inBounds } from '../core/worldGen.js';
 import { getPlacementTile } from '../core/overworldSim.js';
@@ -35,6 +35,7 @@ export function createOverworldRenderer() {
   let camX = 0;
   let camY = 0;
   let camInit = false;
+  const drawList = []; // reused flat array of { y, kind, ref } (zero per-frame closures)
 
   function drawResourceNode(ctx, node, t) {
     const x = (node.tx + 0.5) * OW_TILE;
@@ -49,14 +50,12 @@ export function createOverworldRenderer() {
       return;
     }
 
-    // Ground contact shadow
     ctx.fillStyle = 'rgba(18, 28, 16, 0.26)';
     ctx.beginPath();
     ctx.ellipse(x, y + 8, 11, 5, 0, 0, Math.PI * 2);
     ctx.fill();
 
     if (node.type === RESOURCE.WOOD) {
-      // Cozy rounded tree
       ctx.fillStyle = '#755033';
       ctx.fillRect(x - 3.5, y - 3, 7, 12);
       ctx.fillStyle = '#3b6b38';
@@ -93,7 +92,6 @@ export function createOverworldRenderer() {
       ctx.beginPath();
       ctx.arc(x - 2 + sway * 0.4, y - 1, 7.2, 0, Math.PI * 2);
       ctx.fill();
-      // Bright berries
       ctx.fillStyle = '#eb5d6c';
       for (const [bx, by] of [[-4, -2], [3, -1], [0, 4], [4, 4]]) {
         ctx.beginPath();
@@ -157,25 +155,35 @@ export function createOverworldRenderer() {
     }
   }
 
-  function drawStructure(ctx, st, t) {
+  function drawStructure(ctx, st, hearthLevel, t) {
     const x = (st.tx + 0.5) * OW_TILE;
     const y = (st.ty + 0.5) * OW_TILE;
 
     if (st.type === STRUCTURE.HEARTH || st.type === STRUCTURE.CAMPFIRE) {
       const isHearth = st.type === STRUCTURE.HEARTH;
+      const lvl = isHearth ? (hearthLevel || 1) : 1;
       const rRing = isHearth ? 16 : 12;
-      // Warm ground halo
       const flick = 0.92 + 0.1 * Math.sin(t * 9 + st.tx);
-      const grad = ctx.createRadialGradient(x, y, 4, x, y, (isHearth ? 64 : 50) * flick);
-      grad.addColorStop(0, 'rgba(255, 196, 102, 0.34)');
-      grad.addColorStop(0.55, 'rgba(255, 148, 66, 0.12)');
+      const auraR = (isHearth ? 58 + lvl * 18 : 50) * flick;
+
+      const grad = ctx.createRadialGradient(x, y, 4, x, y, auraR);
+      grad.addColorStop(0, lvl >= 4 ? 'rgba(130, 245, 224, 0.30)' : 'rgba(255, 196, 102, 0.34)');
+      grad.addColorStop(0.55, lvl >= 4 ? 'rgba(255, 214, 108, 0.18)' : 'rgba(255, 148, 66, 0.12)');
       grad.addColorStop(1, 'rgba(255, 148, 66, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.arc(x, y, (isHearth ? 64 : 50) * flick, 0, Math.PI * 2);
+      ctx.arc(x, y, auraR, 0, Math.PI * 2);
       ctx.fill();
 
-      // Stone ring
+      // Lv 2+ glowing ember rune ring
+      if (isHearth && lvl >= 2) {
+        ctx.strokeStyle = lvl >= 4 ? 'rgba(126, 247, 232, 0.55)' : 'rgba(255, 196, 92, 0.48)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x, y, 24, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
       const stones = isHearth ? 8 : 6;
       for (let i = 0; i < stones; i++) {
         const ang = (i / stones) * Math.PI * 2;
@@ -184,7 +192,6 @@ export function createOverworldRenderer() {
         ctx.arc(x + Math.cos(ang) * rRing, y + Math.sin(ang) * rRing * 0.78, isHearth ? 5 : 4, 0, Math.PI * 2);
         ctx.fill();
       }
-      // Crossed logs
       ctx.strokeStyle = '#6b4326';
       ctx.lineWidth = 4.5;
       ctx.lineCap = 'round';
@@ -195,23 +202,51 @@ export function createOverworldRenderer() {
       ctx.lineTo(x + 7, y + 4);
       ctx.stroke();
 
-      // Animated flame
-      const h = (isHearth ? 17 : 13) + Math.sin(t * 14 + st.ty) * 2.5;
-      ctx.fillStyle = '#f27d29';
+      const h = (isHearth ? 17 + (lvl - 1) * 2.5 : 13) + Math.sin(t * 14 + st.ty) * 2.5;
+      ctx.fillStyle = lvl >= 4 ? '#f5b042' : '#f27d29';
       ctx.beginPath();
       ctx.moveTo(x - 7, y + 2);
       ctx.quadraticCurveTo(x - 6, y - h * 0.7, x, y - h);
       ctx.quadraticCurveTo(x + 6, y - h * 0.7, x + 7, y + 2);
       ctx.closePath();
       ctx.fill();
-
-      ctx.fillStyle = '#ffd561';
+      ctx.fillStyle = lvl >= 4 ? '#e8fffb' : '#ffd561';
       ctx.beginPath();
       ctx.moveTo(x - 4, y + 1);
       ctx.quadraticCurveTo(x, y - h * 0.5, x, y - h * 0.68);
       ctx.quadraticCurveTo(x + 3, y - h * 0.4, x + 4, y + 1);
       ctx.closePath();
       ctx.fill();
+
+      // Lv 3+ orbiting quartz crystals
+      if (isHearth && lvl >= 3) {
+        for (let k = 0; k < 3; k++) {
+          const ang = t * 1.1 + k * ((Math.PI * 2) / 3);
+          const qx = x + Math.cos(ang) * 29;
+          const qy = y + Math.sin(ang) * 18 - 6;
+          ctx.fillStyle = '#9ce6ff';
+          ctx.beginPath();
+          ctx.moveTo(qx, qy - 5);
+          ctx.lineTo(qx + 3.5, qy);
+          ctx.lineTo(qx, qy + 5);
+          ctx.lineTo(qx - 3.5, qy);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      // Lv 4 orbiting campfire moths
+      if (isHearth && lvl >= 4) {
+        ctx.fillStyle = '#fff5bd';
+        for (let k = 0; k < 3; k++) {
+          const ang = -t * 1.9 + k * 2.1;
+          const mx = x + Math.cos(ang) * (36 + Math.sin(t * 4 + k) * 6);
+          const my = y + Math.sin(ang) * 24 - 10;
+          ctx.beginPath();
+          ctx.arc(mx, my, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     } else if (st.type === STRUCTURE.WAYSTONE) {
       const pulse = 0.6 + 0.35 * Math.sin(t * 3 + st.tx);
       ctx.fillStyle = `rgba(243, 186, 86, ${0.22 * pulse})`;
@@ -231,28 +266,85 @@ export function createOverworldRenderer() {
       ctx.beginPath();
       ctx.arc(x, y - 4, 4, 0, Math.PI * 2);
       ctx.fill();
+    } else if (st.type === STRUCTURE.WIND_CHIME) {
+      const sway = Math.sin(t * 3.8 + st.tx) * 2.8;
+      ctx.fillStyle = 'rgba(104, 240, 223, 0.14)';
+      ctx.beginPath();
+      ctx.arc(x, y, 24 + Math.sin(t * 2.8) * 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#755033';
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x, y + 10);
+      ctx.lineTo(x, y - 16);
+      ctx.moveTo(x - 10, y - 14);
+      ctx.lineTo(x + 10, y - 14);
+      ctx.stroke();
+      ctx.strokeStyle = '#a8f8ef';
+      ctx.lineWidth = 2.2;
+      for (const ox of [-6, 0, 6]) {
+        ctx.beginPath();
+        ctx.moveTo(x + ox, y - 13);
+        ctx.lineTo(x + ox + sway, y - 2);
+        ctx.stroke();
+      }
     }
   }
 
-  function drawEntrance(ctx, ent, cleared, t) {
+  function drawShrineStone(ctx, ref, t) {
+    const { stone, shrine } = ref;
+    const x = (stone.tx + 0.5) * OW_TILE;
+    const y = (stone.ty + 0.5) * OW_TILE;
+    const lit = stone.lit || shrine.solved;
+
+    ctx.fillStyle = 'rgba(18, 24, 18, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 8, 10, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (lit) {
+      const pulse = 0.8 + 0.2 * Math.sin(t * 4.5 + stone.tx);
+      ctx.fillStyle = shrine.solved ? `rgba(255, 224, 122, ${0.32 * pulse})` : `rgba(184, 156, 255, ${0.35 * pulse})`;
+      ctx.beginPath();
+      ctx.arc(x, y - 4, 18 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = lit ? '#8e98a6' : '#5e6661';
+    ctx.beginPath();
+    ctx.moveTo(x - 7, y + 8);
+    ctx.lineTo(x - 5, y - 11);
+    ctx.lineTo(x, y - 16);
+    ctx.lineTo(x + 5, y - 11);
+    ctx.lineTo(x + 7, y + 8);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = shrine.solved ? '#ffe07a' : stone.lit ? '#cfa8ff' : '#96a89b';
+    ctx.beginPath();
+    ctx.arc(x, y - 4, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawEntrance(ctx, ent, state, t) {
     const x = (ent.tx + 0.5) * OW_TILE;
     const y = (ent.ty + 0.5) * OW_TILE;
     const info = TIER_INFO[ent.tier];
+    const cleared = state.clearedDungeons.has(ent.id);
+    const stars = state.caveMastery?.[ent.id]?.stars || 0;
     const pulse = 0.75 + 0.25 * Math.sin(t * 3.2 + ent.tier);
 
-    // Warm stone platform
     ctx.fillStyle = 'rgba(20, 26, 20, 0.32)';
     ctx.beginPath();
     ctx.ellipse(x, y + 10, 22, 9, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Soft tier glow
     ctx.fillStyle = cleared ? 'rgba(255, 226, 130, 0.18)' : info.accent + '33';
     ctx.beginPath();
     ctx.arc(x, y, 26 * pulse, 0, Math.PI * 2);
     ctx.fill();
 
-    // Stone arch frame
     ctx.fillStyle = ent.tier === 4 ? '#dfe6e1' : ent.tier === 3 ? '#7f898f' : '#6c736b';
     ctx.beginPath();
     ctx.arc(x, y - 2, 19, Math.PI, 0, false);
@@ -261,7 +353,6 @@ export function createOverworldRenderer() {
     ctx.closePath();
     ctx.fill();
 
-    // Dark inviting doorway
     ctx.fillStyle = '#1b2224';
     ctx.beginPath();
     ctx.arc(x, y + 1, 12, Math.PI, 0, false);
@@ -270,100 +361,138 @@ export function createOverworldRenderer() {
     ctx.closePath();
     ctx.fill();
 
-    // Glowing inner runes/lantern
     ctx.fillStyle = cleared ? '#ffd666' : info.accent;
     ctx.beginPath();
     ctx.arc(x, y + 3, 4.5 * pulse, 0, Math.PI * 2);
     ctx.fill();
 
-    // Small tier pip badge above arch
     ctx.fillStyle = 'rgba(22, 26, 22, 0.8)';
     ctx.beginPath();
-    ctx.roundRect(x - 14, y - 32, 28, 13, 6);
+    const badgeW = stars > 0 ? 40 : 28;
+    ctx.roundRect(x - badgeW / 2, y - 32, badgeW, 13, 6);
     ctx.fill();
     ctx.fillStyle = cleared ? '#ffe07a' : info.accent;
     ctx.font = '800 9px "Nunito", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(cleared ? `★ T${ent.tier}` : `T${ent.tier}`, x, y - 25.5);
+    const label = stars > 0 ? `${'★'.repeat(stars)} T${ent.tier}` : `T${ent.tier}`;
+    ctx.fillText(label, x, y - 25.5);
+  }
+
+  function drawWisp(ctx, ws, t) {
+    const bob = Math.sin(t * 4.2 + ws.phase) * 4;
+    const x = ws.x;
+    const y = ws.y + bob;
+    const isGuide = ws.kind === 'guide';
+    ctx.fillStyle = isGuide ? 'rgba(104, 242, 222, 0.28)' : 'rgba(255, 214, 110, 0.28)';
+    ctx.beginPath();
+    ctx.arc(x, y, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = isGuide ? '#72f7e4' : '#ffdb73';
+    ctx.beginPath();
+    ctx.arc(x, y, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(x - 1.5, y - 1.5, 2, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   function drawPlayer(ctx, state, t) {
     const p = state.player;
-    const bob = p.moving ? Math.abs(Math.sin(p.walkPhase)) * 3.5 : Math.sin(t * 2.5) * 1.1;
+    const hopLift = p.hopActive ? Math.sin(Math.min(1, p.hopProgress) * Math.PI) * 24 : 0;
+    const bob = p.hopActive ? 0 : p.moving ? Math.abs(Math.sin(p.walkPhase)) * 3.5 : Math.sin(t * 2.5) * 1.1;
     const x = p.x;
-    const y = p.y - (p.gliding ? 7 : 0);
+    const y = p.y - (p.gliding ? 7 : 0) - hopLift;
+
+    // Forage Streak golden aura at feet
+    if (p.forageStreak >= 3) {
+      const aPulse = 0.78 + 0.22 * Math.sin(t * 6);
+      ctx.strokeStyle = `rgba(255, 216, 102, ${0.42 * aPulse})`;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y + 6, 15 * aPulse, 7 * aPulse, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Dash motion afterimage
+    if (p.dashTimer > 0) {
+      ctx.fillStyle = 'rgba(255, 232, 156, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(x - p.dashDirX * 14, y - p.dashDirY * 14, 9, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Shadow
+    const shScale = p.hopActive ? Math.max(0.45, 1 - hopLift / 38) : 1;
     ctx.fillStyle = 'rgba(15, 22, 16, 0.3)';
     ctx.beginPath();
-    ctx.ellipse(p.x, p.y + 8, p.gliding ? 11 : 9, p.gliding ? 3.5 : 4.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(p.x, p.y + 8, (p.gliding ? 11 : 9) * shScale, (p.gliding ? 3.5 : 4.5) * shScale, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Unfurled Leaf Glider wings when crossing wind chasm
+    ctx.save();
+    ctx.translate(x, y - bob);
+    const sq = p.squash || 0;
+    if (sq > 0.01) ctx.scale(1 + sq * 0.2, 1 - sq * 0.14);
+
     if (p.gliding) {
       ctx.fillStyle = '#a4e386';
       ctx.strokeStyle = '#3d6938';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.ellipse(x, y - 10, 20, 7, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, -10, 20, 7, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
 
-    // Trailing scarf
     ctx.strokeStyle = state.gear.cloak ? '#4b9e8d' : '#e07a5f';
     ctx.lineWidth = 4;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(x - p.faceX * 3, y - 2 - bob);
+    ctx.moveTo(-p.faceX * 3, -2);
     ctx.quadraticCurveTo(
-      x - p.faceX * 10,
-      y - 1 - bob + Math.sin(t * 10) * 2.5,
-      x - p.faceX * 15,
-      y + 3 - bob + Math.cos(t * 9) * 2.5
+      -p.faceX * 10,
+      -1 + Math.sin(t * 10) * 2.5,
+      -p.faceX * 15,
+      3 + Math.cos(t * 9) * 2.5
     );
     ctx.stroke();
 
-    // Body cloak
     ctx.fillStyle = state.gear.cloak ? '#3d8073' : '#f2ede1';
     ctx.beginPath();
-    ctx.ellipse(x, y - bob, 8.5, 9.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, 8.5, 9.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Head
     ctx.fillStyle = '#f9e1c6';
     ctx.beginPath();
-    ctx.arc(x, y - 9 - bob, 7.2, 0, Math.PI * 2);
+    ctx.arc(0, -9, 7.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Traveler hat
     ctx.fillStyle = '#4c6348';
     ctx.beginPath();
-    ctx.ellipse(x, y - 13 - bob, 9.5, 3.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, -13, 9.5, 3.8, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(x, y - 14 - bob, 5.8, Math.PI, 0, false);
+    ctx.arc(0, -14, 5.8, Math.PI, 0, false);
     ctx.fill();
 
-    // Eyes facing direction
-    const ex = x + p.faceX * 2.6;
-    const ey = y - 8.5 - bob + p.faceY * 1.1;
+    const ex = p.faceX * 2.6;
+    const ey = -8.5 + p.faceY * 1.1;
     ctx.fillStyle = '#252924';
     ctx.beginPath();
     ctx.arc(ex - 2.2, ey, 1.3, 0, Math.PI * 2);
     ctx.arc(ex + 2.2, ey, 1.3, 0, Math.PI * 2);
     ctx.fill();
 
-    // Glowing lantern dot if owned
     if (state.gear.lantern) {
-      const lx = x + p.faceX * 9 + 3;
-      const ly = y - 2 - bob;
+      const lx = p.faceX * 9 + 3;
+      const ly = -2;
       ctx.fillStyle = '#6cf2de';
       ctx.beginPath();
       ctx.arc(lx, ly, 3.3, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
   }
 
   function render(ctx, width, height, state, particles, t, isTitle = false) {
@@ -406,14 +535,12 @@ export function createOverworldRenderer() {
         ctx.fillRect(px, py, OW_TILE + 0.5, OW_TILE + 0.5);
 
         if (b === BIOME.WATER) {
-          // Gentle animated water shimmer
           const wave = Math.sin(t * 2.2 + tx * 1.1 + ty * 0.8);
           if (wave > 0.35) {
             ctx.fillStyle = 'rgba(220, 246, 255, 0.25)';
             ctx.fillRect(px + 6 + wave * 3, py + 12, 12, 2.5);
           }
         } else if (b === BIOME.WIND_CHASM) {
-          // Swirling updraft wind ribbons showing glider access
           const off = (t * 26 + tx * 13 + ty * 17) % OW_TILE;
           ctx.strokeStyle = 'rgba(186, 236, 255, 0.45)';
           ctx.lineWidth = 2;
@@ -422,12 +549,10 @@ export function createOverworldRenderer() {
           ctx.quadraticCurveTo(px + 16, py + OW_TILE - off - 6, px + 26, py + OW_TILE - off - 2);
           ctx.stroke();
         } else if (b === BIOME.CLIFF_LEDGE) {
-          // Carved stepping stones signaling climbable pass
           ctx.fillStyle = 'rgba(250, 240, 215, 0.32)';
           ctx.fillRect(px + 4, py + 6, 24, 5);
           ctx.fillRect(px + 6, py + 18, 20, 5);
         } else if (b === BIOME.MEADOW && (world.tileVar[idx] & 15) === 3) {
-          // Tiny wildflower tuft
           ctx.fillStyle = '#fff5cf';
           ctx.beginPath();
           ctx.arc(px + 12, py + 16, 2, 0, Math.PI * 2);
@@ -435,7 +560,6 @@ export function createOverworldRenderer() {
           ctx.fill();
         }
 
-        // Wood bridge overlay
         if (world.bridgeTiles.has(idx)) {
           ctx.fillStyle = '#9c6e3f';
           ctx.fillRect(px, py + 2, OW_TILE, OW_TILE - 4);
@@ -450,10 +574,59 @@ export function createOverworldRenderer() {
       }
     }
 
+    // 1b. Sunbeam Morning dappled ground shafts
+    if (state.weather?.type === WEATHER_TYPES.SUNBEAM && state.weather.sunbeams) {
+      for (const sb of state.weather.sunbeams) {
+        if (Math.abs(sb.x - camX) > halfW + sb.r || Math.abs(sb.y - camY) > halfH + sb.r) continue;
+        const sg = ctx.createRadialGradient(sb.x, sb.y, sb.r * 0.12, sb.x, sb.y, sb.r);
+        sg.addColorStop(0, 'rgba(255, 242, 160, 0.34)');
+        sg.addColorStop(1, 'rgba(255, 232, 130, 0)');
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.arc(sb.x, sb.y, sb.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 1c. Chime Shrine connecting ley-lines & active timer rings
+    if (world.shrines) {
+      for (const sh of world.shrines) {
+        const cx = (sh.tx + 0.5) * OW_TILE;
+        const cy = (sh.ty + 0.5) * OW_TILE;
+        if (Math.abs(cx - camX) > halfW + 200 || Math.abs(cy - camY) > halfH + 200) continue;
+        ctx.strokeStyle = sh.solved ? 'rgba(255, 224, 122, 0.55)' : sh.activeTimer > 0 ? 'rgba(205, 166, 255, 0.55)' : 'rgba(200, 215, 205, 0.24)';
+        ctx.lineWidth = sh.solved ? 2.6 : 1.8;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        for (let i = 0; i < sh.stones.length; i++) {
+          const a = sh.stones[i];
+          const b = sh.stones[(i + 1) % sh.stones.length];
+          ctx.moveTo((a.tx + 0.5) * OW_TILE, (a.ty + 0.5) * OW_TILE);
+          ctx.lineTo((b.tx + 0.5) * OW_TILE, (b.ty + 0.5) * OW_TILE);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (sh.solved) {
+          ctx.fillStyle = 'rgba(255, 220, 120, 0.14)';
+          ctx.beginPath();
+          ctx.arc(cx, cy, 48, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (sh.activeTimer > 0) {
+          const frac = Math.max(0, sh.activeTimer / (sh.maxTimer || 9));
+          ctx.strokeStyle = '#d4adff';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 24, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+    }
+
     // 2. Dropped satchels
     for (const s of world.droppedSatchels) {
       const sx = (s.tx + 0.5) * OW_TILE;
       const sy = (s.ty + 0.5) * OW_TILE + Math.sin(t * 4) * 2;
+      if (Math.abs(sx - camX) > halfW + 40 || Math.abs(sy - camY) > halfH + 40) continue;
       ctx.fillStyle = 'rgba(255, 224, 130, 0.35)';
       ctx.beginPath();
       ctx.arc(sx, sy, 14, 0, Math.PI * 2);
@@ -464,6 +637,40 @@ export function createOverworldRenderer() {
       ctx.fill();
       ctx.fillStyle = '#f2cb72';
       ctx.fillRect(sx - 4, sy - 2, 8, 3);
+    }
+
+    // 2b. Starfall Shards (falling shooting stars & landed pulsing crystals)
+    if (state.weather?.starfalls) {
+      for (const sf of state.weather.starfalls) {
+        if (sf.collected) continue;
+        if (sf.fallProgress < 1) {
+          const dropY = sf.y - (1 - sf.fallProgress) * 260;
+          ctx.strokeStyle = 'rgba(255, 240, 165, 0.85)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(sf.x + (1 - sf.fallProgress) * 90, dropY - 36);
+          ctx.lineTo(sf.x, dropY);
+          ctx.stroke();
+          ctx.fillStyle = '#fff5b8';
+          ctx.beginPath();
+          ctx.arc(sf.x, dropY, 6, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (Math.abs(sf.x - camX) <= halfW + 40 && Math.abs(sf.y - camY) <= halfH + 40) {
+          const pulse = 0.8 + 0.2 * Math.sin(t * 5 + sf.x);
+          ctx.fillStyle = `rgba(255, 232, 130, ${0.32 * pulse})`;
+          ctx.beginPath();
+          ctx.arc(sf.x, sf.y, 20 * pulse, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fff39e';
+          ctx.beginPath();
+          ctx.moveTo(sf.x, sf.y - 10);
+          ctx.lineTo(sf.x + 7, sf.y);
+          ctx.lineTo(sf.x, sf.y + 10);
+          ctx.lineTo(sf.x - 7, sf.y);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
     }
 
     // 3. Build placement preview halo
@@ -477,6 +684,17 @@ export function createOverworldRenderer() {
       ctx.beginPath();
       ctx.roundRect(px + 2, py + 2, OW_TILE - 4, OW_TILE - 4, 6);
       ctx.fill();
+      ctx.stroke();
+    }
+
+    // 3b. Dash Resonance Ping expanding ring
+    if (state.player.pingTimer > 0 && !isTitle) {
+      const frac = 1 - state.player.pingTimer / 0.38;
+      const pr = 16 + frac * state.player.pingRadius;
+      ctx.strokeStyle = `rgba(255, 224, 130, ${(1 - frac) * 0.72})`;
+      ctx.lineWidth = 3 * (1 - frac) + 1;
+      ctx.beginPath();
+      ctx.arc(state.player.pingX, state.player.pingY, pr, 0, Math.PI * 2);
       ctx.stroke();
     }
 
@@ -502,50 +720,87 @@ export function createOverworldRenderer() {
       }
     }
 
-    // 5. Depth-sorted entities (nodes, structures, entrances, player)
-    const drawList = [];
+    // 5. Depth-sorted entities using reused flat drawList (zero per-frame closures!)
+    drawList.length = 0;
     for (let ty = minTy; ty <= maxTy; ty++) {
       for (let tx = minTx; tx <= maxTx; tx++) {
         if (!inBounds(tx, ty)) continue;
         const n = world.nodeAt.get(tileIndex(tx, ty));
-        if (n) drawList.push({ y: (n.ty + 0.5) * OW_TILE, fn: () => drawResourceNode(ctx, n, t) });
+        if (n) drawList.push({ y: (n.ty + 0.5) * OW_TILE, kind: 0, ref: n });
       }
     }
     for (const st of world.structures) {
       if (st.tx < minTx - 2 || st.tx > maxTx + 2 || st.ty < minTy - 2 || st.ty > maxTy + 2) continue;
-      drawList.push({ y: (st.ty + 0.5) * OW_TILE, fn: () => drawStructure(ctx, st, t) });
+      drawList.push({ y: (st.ty + 0.5) * OW_TILE, kind: 1, ref: st });
     }
     for (const ent of world.entrances) {
       if (ent.tx < minTx - 2 || ent.tx > maxTx + 2 || ent.ty < minTy - 2 || ent.ty > maxTy + 2) continue;
-      const cleared = state.clearedDungeons.has(ent.id);
-      drawList.push({ y: (ent.ty + 0.5) * OW_TILE, fn: () => drawEntrance(ctx, ent, cleared, t) });
+      drawList.push({ y: (ent.ty + 0.5) * OW_TILE, kind: 2, ref: ent });
+    }
+    if (world.shrines) {
+      for (const sh of world.shrines) {
+        for (const stone of sh.stones) {
+          if (stone.tx < minTx - 2 || stone.tx > maxTx + 2 || stone.ty < minTy - 2 || stone.ty > maxTy + 2) continue;
+          drawList.push({ y: (stone.ty + 0.5) * OW_TILE, kind: 3, ref: { stone, shrine: sh } });
+        }
+      }
+    }
+    if (world.wisps) {
+      for (const ws of world.wisps) {
+        if (ws.respawnTimer > 0) continue;
+        if (Math.abs(ws.x - camX) > halfW + 40 || Math.abs(ws.y - camY) > halfH + 40) continue;
+        drawList.push({ y: ws.y + 2, kind: 4, ref: ws });
+      }
     }
     if (!isTitle) {
-      drawList.push({ y: state.player.y + 4, fn: () => drawPlayer(ctx, state, t) });
+      drawList.push({ y: state.player.y + 4, kind: 5, ref: null });
     }
     drawList.sort((a, b) => a.y - b.y);
-    for (const item of drawList) item.fn();
+    for (let i = 0; i < drawList.length; i++) {
+      const it = drawList[i];
+      if (it.kind === 0) drawResourceNode(ctx, it.ref, t);
+      else if (it.kind === 1) drawStructure(ctx, it.ref, state.hearthLevel, t);
+      else if (it.kind === 2) drawEntrance(ctx, it.ref, state, t);
+      else if (it.kind === 3) drawShrineStone(ctx, it.ref, t);
+      else if (it.kind === 4) drawWisp(ctx, it.ref, t);
+      else drawPlayer(ctx, state, t);
+    }
 
-    // 6. Particles & callouts in world coordinates
     particles.render(ctx);
-
     ctx.restore();
 
-    // 7. Day/night tint + radial fire/lantern light cutouts
+    // 6b. Breeze Gust lightweight screen-space wind ribbons
+    if (state.weather?.type === WEATHER_TYPES.BREEZE) {
+      const wx = state.weather.windX;
+      const wy = state.weather.windY;
+      ctx.strokeStyle = 'rgba(235, 250, 255, 0.24)';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 10; i++) {
+        const px = (((i * 173 + t * wx * 220) % width) + width) % width;
+        const py = (((i * 137 + t * wy * 220) % height) + height) % height;
+        ctx.beginPath();
+        ctx.moveTo(px - wx * 22, py - wy * 22);
+        ctx.lineTo(px + wx * 22, py + wy * 22);
+        ctx.stroke();
+      }
+    }
+
+    // 7. Day/night tint + 0.5x radial fire/lantern/shrine/starfall light cutouts
     if (lightCanvas && lightCtx) {
-      // Smooth darkness factor from timeOfDay (0.0 midnight, 0.5 noon)
-      const dayCurve = Math.cos((state.timeOfDay - 0.5) * Math.PI * 2); // +1 noon, -1 midnight
+      const dayCurve = Math.cos((state.timeOfDay - 0.5) * Math.PI * 2);
       const duskWarmth = Math.max(0, 1 - Math.abs(Math.abs(dayCurve) - 0.15) * 3.5);
       const nightAlpha = Math.max(0, Math.min(0.68, (-dayCurve + 0.12) * 0.65));
 
-      if (duskWarmth > 0.05) {
-        ctx.fillStyle = `rgba(242, 152, 76, ${duskWarmth * 0.14})`;
+      if (duskWarmth > 0.05 || state.weather?.type === WEATHER_TYPES.FIREFLIES) {
+        ctx.fillStyle = `rgba(242, 152, 76, ${Math.max(duskWarmth * 0.14, state.weather?.type === WEATHER_TYPES.FIREFLIES ? 0.1 : 0)})`;
         ctx.fillRect(0, 0, width, height);
       }
 
       if (nightAlpha > 0.04) {
-        const lw = Math.max(1, Math.round(width));
-        const lh = Math.max(1, Math.round(height));
+        const ls = 0.5;
+        const lw = Math.max(1, Math.round(width * ls));
+        const lh = Math.max(1, Math.round(height * ls));
         if (lightCanvas.width !== lw || lightCanvas.height !== lh) {
           lightCanvas.width = lw;
           lightCanvas.height = lh;
@@ -557,30 +812,61 @@ export function createOverworldRenderer() {
 
         lightCtx.globalCompositeOperation = 'destination-out';
         const punchLight = (wx, wy, rad) => {
-          const sx = wx - camX + halfW;
-          const sy = wy - camY + halfH;
-          if (sx < -rad || sy < -rad || sx > lw + rad || sy > lh + rad) return;
-          const g = lightCtx.createRadialGradient(sx, sy, rad * 0.15, sx, sy, rad);
+          const sx = (wx - camX + halfW) * ls;
+          const sy = (wy - camY + halfH) * ls;
+          const sr = rad * ls;
+          if (sx < -sr || sy < -sr || sx > lw + sr || sy > lh + sr) return;
+          const g = lightCtx.createRadialGradient(sx, sy, sr * 0.15, sx, sy, sr);
           g.addColorStop(0, 'rgba(0,0,0,1)');
           g.addColorStop(1, 'rgba(0,0,0,0)');
           lightCtx.fillStyle = g;
           lightCtx.beginPath();
-          lightCtx.arc(sx, sy, rad, 0, Math.PI * 2);
+          lightCtx.arc(sx, sy, sr, 0, Math.PI * 2);
           lightCtx.fill();
         };
 
         for (const st of world.structures) {
-          const r = st.type === STRUCTURE.HEARTH ? 185 : st.type === STRUCTURE.CAMPFIRE ? 150 : 120;
+          const r = st.type === STRUCTURE.HEARTH ? 185 + ((state.hearthLevel || 1) - 1) * 35 : st.type === STRUCTURE.CAMPFIRE ? 150 : 120;
           punchLight((st.tx + 0.5) * OW_TILE, (st.ty + 0.5) * OW_TILE, r + Math.sin(t * 7 + st.tx) * 6);
         }
         for (const ent of world.entrances) {
           punchLight((ent.tx + 0.5) * OW_TILE, (ent.ty + 0.5) * OW_TILE, 86);
         }
+        if (world.shrines) {
+          for (const sh of world.shrines) {
+            if (sh.solved || sh.activeTimer > 0) punchLight((sh.tx + 0.5) * OW_TILE, (sh.ty + 0.5) * OW_TILE, 110);
+          }
+        }
+        if (state.weather?.starfalls) {
+          for (const sf of state.weather.starfalls) {
+            if (!sf.collected) punchLight(sf.x, sf.y, 76);
+          }
+        }
         if (!isTitle) {
-          const playerLight = state.hasSunstone ? 200 : state.gear.lantern ? 148 : 88;
+          const playerLight = state.hasSunstone ? 205 : state.gear.lantern ? 155 : 94;
           punchLight(state.player.x, state.player.y, playerLight);
         }
         ctx.drawImage(lightCanvas, 0, 0, width, height);
+      }
+    }
+
+    // 7b. Screen-edge compass pips for off-screen active Starfall Shards
+    if (state.weather?.starfalls && !isTitle) {
+      for (const sf of state.weather.starfalls) {
+        if (sf.collected) continue;
+        const sx = sf.x - camX + halfW;
+        const sy = sf.y - camY + halfH;
+        if (sx >= 16 && sx <= width - 16 && sy >= 76 && sy <= height - 56) continue;
+        const ang = Math.atan2(sy - halfH, sx - halfW);
+        const ex = Math.max(24, Math.min(width - 24, halfW + Math.cos(ang) * (halfW - 28)));
+        const ey = Math.max(92, Math.min(height - 72, halfH + Math.sin(ang) * (halfH - 80)));
+        ctx.fillStyle = '#fff099';
+        ctx.strokeStyle = '#3b2e10';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(ex, ey, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       }
     }
 

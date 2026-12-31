@@ -1,18 +1,21 @@
 import {
   BIOME_NAMES,
   DG_PHYS,
+  OW_PLAYER,
   OW_TILE,
   RESOURCE,
   RESOURCE_META,
-  TIER_INFO
+  TIER_INFO,
+  WEATHER_TYPES
 } from './src/core/constants.js';
-import { RECIPES, canAfford } from './src/core/recipes.js';
+import { RECIPES, canAfford, getNextHearthUpgrade } from './src/core/recipes.js';
 import { makeSeedString } from './src/core/prng.js';
 import {
   createGameState,
   stepGame,
   triggerAction,
   craftRecipe,
+  upgradeHearth,
   eatBerry,
   exitDungeonInstant,
   serializeState,
@@ -41,6 +44,7 @@ const hud = document.getElementById('hud');
 const touchLayer = document.getElementById('touch-layer');
 const invStrip = document.getElementById('inv-strip');
 const toastEl = document.getElementById('toast');
+const stickZoneEl = document.getElementById('stick-zone');
 
 const seedInput = document.getElementById('seed-input');
 const btnContinue = document.getElementById('btn-continue');
@@ -52,6 +56,7 @@ const phaseBadge = document.getElementById('phase-badge');
 const biomeLabel = document.getElementById('biome-label');
 const vitalsWrap = document.getElementById('vitals-wrap');
 const explorerPill = document.getElementById('explorer-pill');
+const statusPill = document.getElementById('status-pill');
 const barWarmth = document.getElementById('bar-warmth');
 const barEnergy = document.getElementById('bar-energy');
 const dungeonBanner = document.getElementById('dungeon-banner');
@@ -60,6 +65,8 @@ const dungeonHint = document.getElementById('dungeon-hint');
 
 const btnAction = document.getElementById('btn-action');
 const actionLabel = document.getElementById('action-label');
+const btnPulse = document.getElementById('btn-pulse');
+const pulseLabel = document.getElementById('pulse-label');
 const btnEat = document.getElementById('btn-eat');
 const eatCount = document.getElementById('eat-count');
 
@@ -129,10 +136,10 @@ const owRenderer = createOverworldRenderer();
 const driftRenderer = createDriftRenderer();
 const audio = createAudio();
 const inputMgr = createInputManager(
-  document.getElementById('stick-zone'),
+  stickZoneEl,
   document.getElementById('stick-base'),
   document.getElementById('stick-knob'),
-  null,
+  btnPulse,
   btnAction,
   canvas
 );
@@ -215,6 +222,9 @@ const VIEWPORT_CONTENT = 'width=device-width, initial-scale=1.0, maximum-scale=1
 
 function handleViewportChange() {
   syncCanvasSize();
+  if (!isTitle && state.scene === 'dungeon') {
+    recomputeCaveInsets();
+  }
   if (!isTitle && !anyModalOpen()) {
     window.scrollTo(0, 0);
     if (window.visualViewport && window.visualViewport.scale > 1.03 && viewportMeta && !scaleResetTimer) {
@@ -303,6 +313,42 @@ function enterGame(newState) {
   saveGame();
 }
 
+let cachedCaveTopInset = 112;
+let cachedCaveBottomInset = 56;
+let cachedStickTop = '';
+let lastInvHtml = '';
+let lastHudScene = '';
+
+function recomputeCaveInsets() {
+  const hudRect = hud.getBoundingClientRect();
+  const invRect = invStrip.getBoundingClientRect();
+  cachedCaveTopInset = Math.ceil((hudRect.height > 0 ? hudRect.bottom : 104) + 8);
+  cachedCaveBottomInset = Math.ceil((invRect.height > 0 ? Math.max(0, viewH - invRect.top) : 48) + 8);
+  if (stickZoneEl && state.scene === 'dungeon') {
+    const nextTop = `${cachedCaveTopInset}px`;
+    if (cachedStickTop !== nextTop) {
+      cachedStickTop = nextTop;
+      stickZoneEl.style.top = nextTop;
+    }
+  }
+}
+
+function getMasteryTotals() {
+  let stars = 0;
+  const maxStars = (state.world?.entrances?.length || 0) * 3;
+  if (state.caveMastery) {
+    for (const m of Object.values(state.caveMastery)) {
+      if (m && m.stars) stars += m.stars;
+    }
+  }
+  return { stars, maxStars };
+}
+
+function formatStars(n) {
+  const s = Math.max(0, Math.min(3, n || 0));
+  return '★'.repeat(s) + '☆'.repeat(3 - s);
+}
+
 function handleEvents(events) {
   for (const ev of events) {
     audio.play(ev.type, ev);
@@ -312,16 +358,70 @@ function handleEvents(events) {
       if (subEvs.length > 0) handleEvents(subEvs);
     } else if (ev.type === 'gather') {
       const col = RESOURCE_META[ev.resource]?.color || '#ffe8a3';
-      particles.emit(ev.x, ev.y, { count: 10, color: col, speed: 68, life: 0.45 });
-      particles.addCallout(ev.x, ev.y - 10, `+${ev.amount} ${RESOURCE_META[ev.resource]?.label || ev.resource}`, '#fff6da');
+      particles.emit(ev.x, ev.y, { count: ev.fromDash ? 12 : 10, color: col, speed: ev.fromDash ? 88 : 68, life: 0.45, streak: ev.fromDash });
+      const tag = ev.sunbeam ? ' ☀' : ev.streak >= 3 ? ` ×${ev.streak}` : '';
+      particles.addCallout(ev.x, ev.y - 10, `+${ev.amount} ${RESOURCE_META[ev.resource]?.label || ev.resource}${tag}`, '#fff6da');
       saveGame();
+    } else if (ev.type === 'forage_bonus') {
+      particles.emit(ev.x, ev.y, { count: 10, color: '#ffdf6b', speed: 92, life: 0.5, ring: true, size: 12 });
+    } else if (ev.type === 'dash') {
+      particles.emit(ev.x, ev.y, { count: 8, color: '#ffe8a3', speed: 85, life: 0.3, angle: Math.atan2(-ev.dy, -ev.dx), spread: 1.0, streak: true });
+    } else if (ev.type === 'brook_hop') {
+      particles.emit(ev.x, ev.y, { count: 12, color: '#9ee6ff', speed: 80, life: 0.45, ring: true, size: 14 });
+      particles.addCallout(ev.x, ev.y - 14, 'Hop!', '#ccf4ff');
+    } else if (ev.type === 'wind_chime') {
+      particles.emit(ev.x, ev.y, { count: 10, color: '#78f5e1', speed: 75, life: 0.45, ring: true, size: 16 });
+      particles.addCallout(ev.x, ev.y - 16, 'Tailwind!', '#a8fff2');
+    } else if (ev.type === 'wisp_catch') {
+      particles.emit(ev.x, ev.y, { count: 14, color: ev.kind === 'guide' ? '#72f7e4' : '#ffdb73', speed: 95, life: 0.55 });
+      particles.addCallout(ev.x, ev.y - 14, `+${ev.amount} ${RESOURCE_META[ev.resource]?.label || ev.resource} · Warmth`, '#fff3b8');
+      saveGame();
+    } else if (ev.type === 'shrine_stone') {
+      particles.emit(ev.x, ev.y, { count: 12, color: '#cfa8ff', speed: 88, life: 0.5, ring: true, size: 14 });
+      particles.addCallout(ev.x, ev.y - 14, `Chime ${ev.stoneIndex}/3`, '#e6d1ff');
+    } else if (ev.type === 'shrine_complete') {
+      particles.emit(ev.x, ev.y, { count: 24, color: '#ffe07a', speed: 120, life: 0.8 });
+      showToast('Chime Shrine Harmonized! +Quartz & Harmony Aura', 3.0);
+      saveGame();
+    } else if (ev.type === 'starfall_pickup') {
+      particles.emit(ev.x, ev.y, { count: 18, color: '#fff39e', speed: 110, life: 0.65, streak: true });
+      particles.addCallout(ev.x, ev.y - 14, '+1 Quartz · +25 Warmth', '#fff5b8');
+      saveGame();
+    } else if (ev.type === 'hearth_upgrade') {
+      particles.emit(ev.x, ev.y, { count: 26, color: '#ffd65c', speed: 125, life: 0.85 });
+      showToast(`Hearth Upgraded: Lv ${ev.level} ${ev.name}!`, 3.2);
+      saveGame();
+    } else if (ev.type === 'weather_change') {
+      const names = {
+        [WEATHER_TYPES.SUNBEAM]: 'Sunbeam Morning · 2× Gather in light!',
+        [WEATHER_TYPES.BREEZE]: 'Breeze Gust · Faster tailwind dashes!',
+        [WEATHER_TYPES.FIREFLIES]: 'Firefly Dusk · 2× Wisp rewards!',
+        [WEATHER_TYPES.STARFALL]: 'Starfall Night · Follow gold edge pips!'
+      };
+      if (names[ev.weather]) showToast(names[ev.weather], 2.8);
+    } else if (ev.type === 'lantern_pulse') {
+      particles.emit(ev.x, ev.y, { count: 10, color: state.gear.lantern ? '#78f5e1' : '#ffe285', speed: 95, life: 0.35, streak: true });
+    } else if (ev.type === 'hoop') {
+      particles.emit(ev.x, ev.y, { count: 14, color: '#ffd966', speed: 105, life: 0.5, ring: true, size: 16 });
+      particles.addCallout(ev.x, ev.y - 12, `Boost! ×${ev.combo}`, '#fff0a3');
+    } else if (ev.type === 'bud_bloom') {
+      particles.emit(ev.x, ev.y, { count: 16, color: '#78f5e1', speed: 105, life: 0.6 });
+      particles.addCallout(ev.x, ev.y - 12, 'Bloom! +Updraft', '#a8fff2');
+    } else if (ev.type === 'star_cache') {
+      particles.emit(ev.x, ev.y, { count: 20, color: '#ffd966', speed: 120, life: 0.7 });
+      const label = ev.harmony ? 'Harmony Bell! +1 Quartz' : `Cache! +${ev.amount} ${RESOURCE_META[ev.resource]?.label || ev.resource}`;
+      particles.addCallout(ev.x, ev.y - 14, label, '#fff0a3');
+      saveGame();
+    } else if (ev.type === 'surge_start') {
+      particles.emit(ev.x, ev.y, { count: 18, color: '#ffd65c', speed: 115, life: 0.6, ring: true, size: 18 });
+      showToast('LANTERN SURGE! Warmth paused & magnet active!', 2.2);
     } else if (ev.type === 'pickup_satchel') {
       particles.emit(ev.x, ev.y, { count: 12, color: '#ffe8a3', speed: 70, life: 0.48 });
       saveGame();
     } else if (ev.type === 'pickup') {
       const col = RESOURCE_META[ev.resource]?.color || '#ffe8a3';
       particles.emit(ev.x, ev.y, { count: 9, color: col, speed: 62, life: 0.42 });
-      particles.addCallout(ev.x, ev.y - 8, `+${ev.amount} ${RESOURCE_META[ev.resource]?.label || ev.resource}`, col);
+      particles.addCallout(ev.x, ev.y - 8, `${ev.bonus ? 'Bonus ' : ''}+${ev.amount} ${RESOURCE_META[ev.resource]?.label || ev.resource}`, col);
       saveGame();
     } else if (ev.type === 'chime') {
       const col = RESOURCE_META[ev.resource]?.color || '#ffe8a3';
@@ -329,20 +429,21 @@ function handleEvents(events) {
       particles.addCallout(ev.x, ev.y - 12, `+${ev.amount} ${RESOURCE_META[ev.resource]?.label || ev.resource}`, col);
       saveGame();
     } else if (ev.type === 'spore_bounce') {
-      particles.emit(ev.x, ev.y, { count: 10, color: '#ffae94', speed: 80, life: 0.45, ring: true, size: 14 });
+      particles.emit(ev.x, ev.y, { count: 10, color: ev.wisp ? '#88f5ff' : '#ffae94', speed: 80, life: 0.45, ring: true, size: 14 });
     } else if (ev.type === 'switch') {
-      const sx = ev.x;
-      const sy = ev.y;
-      particles.emit(sx, sy, { count: 16, color: '#69f2df', speed: 100, life: 0.55 });
+      particles.emit(ev.x, ev.y, { count: 16, color: '#69f2df', speed: 100, life: 0.55 });
       showToast('Root Curtain Opened!');
     } else if (ev.type === 'relic') {
       const label = RESOURCE_META[ev.reward]?.label || ev.reward;
       particles.emit(ev.x, ev.y, { count: 26, color: '#ffdf6b', speed: 130, life: 0.85 });
-      showToast(`Found ${ev.rewardCount}× ${label}!`, 3.0);
+      const starStr = formatStars(ev.stars || 1);
+      const base = ev.isMasteryRun ? `Mastery ${starStr}` : `${starStr} · +${ev.rewardCount}× ${label}`;
+      showToast(ev.masteryBonus ? `${base} · 3★ Bonus +2 Quartz!` : base, 3.2);
       saveGame();
       if (ev.reward === RESOURCE.SUNSTONE && !state.victoryShown) {
         state.victoryShown = true;
-        victoryStats.textContent = `Cleared in Day ${state.day} · ${state.clearedDungeons.size} Vaults · ${state.stats.rescues} Rescues`;
+        const mt = getMasteryTotals();
+        victoryStats.textContent = `Day ${state.day} · ${state.clearedDungeons.size} Vaults · ★ ${mt.stars}/${mt.maxStars} · ${state.stats.rescues} Rescues`;
         setTimeout(() => {
           state.paused = true;
           victoryModal.classList.remove('hidden');
@@ -353,7 +454,7 @@ function handleEvents(events) {
       particles.emit(state.player.x, state.player.y, { count: 20, color: '#78f5e1', speed: 95, life: 0.6 });
       saveGame();
     } else if (ev.type === 'structure_placed') {
-      showToast(`Built ${ev.structureType}!`, 2.0);
+      showToast(`Built ${ev.structureType.replace('_', ' ')}!`, 2.0);
       particles.emit((ev.tx + 0.5) * OW_TILE, (ev.ty + 0.5) * OW_TILE, { count: 14, color: '#ffd27a', speed: 72, life: 0.5 });
       saveGame();
     } else if (ev.type === 'rescue') {
@@ -365,14 +466,17 @@ function handleEvents(events) {
       saveGame();
     } else if (ev.type === 'enter_dungeon') {
       particles.clear();
-      showToast(TIER_INFO[ev.entrance.tier].name, 2.2);
+      showToast(ev.isMasteryRun ? `${TIER_INFO[ev.entrance.tier].name} (Mastery Run)` : TIER_INFO[ev.entrance.tier].name, 2.2);
       saveGame();
+      syncHud(true);
     } else if (ev.type === 'exit_dungeon') {
       particles.clear();
       saveGame();
+      syncHud(true);
     } else if (ev.type === 'consume' || ev.type === 'eat') {
       particles.emit(state.player.x, state.player.y, { count: 10, color: '#ff9fa6', speed: 48, life: 0.5 });
-      particles.addCallout(state.player.x, state.player.y - 16, ev.type === 'consume' ? '+45 Warmth & Energy' : '+Warmth', '#ffd6a1');
+      const msg = ev.recipeId === 'sunbeam_brew' ? '+60 Warmth & Flow Elixir!' : ev.type === 'consume' ? '+45 Warmth & Energy' : '+Warmth';
+      particles.addCallout(state.player.x, state.player.y - 16, msg, '#ffd6a1');
       saveGame();
     } else if (ev.type === 'new_day') {
       showToast(`Day ${ev.day} begins`, 2.0);
@@ -382,8 +486,51 @@ function handleEvents(events) {
 }
 
 function renderCraftList() {
-  const nearFire = isNearLitFire(state.world, state.player.x, state.player.y);
+  const nearFire = isNearLitFire(state.world, state.player.x, state.player.y, state.hearthLevel || 1);
   craftList.innerHTML = '';
+
+  // Hearth Upgrade Card at top when upgrades remain
+  const nextH = getNextHearthUpgrade(state);
+  if (nextH) {
+    const hItem = document.createElement('div');
+    hItem.className = 'craft-item hearth-upgrade-card';
+    const hInfo = document.createElement('div');
+    hInfo.className = 'craft-info';
+    const hTitle = document.createElement('div');
+    hTitle.className = 'craft-name';
+    hTitle.textContent = `Hearth Lv ${nextH.level}: ${nextH.name}`;
+    hInfo.appendChild(hTitle);
+    const hDesc = document.createElement('div');
+    hDesc.className = 'craft-desc';
+    hDesc.textContent = nextH.desc;
+    hInfo.appendChild(hDesc);
+    const hCosts = document.createElement('div');
+    hCosts.className = 'craft-costs';
+    for (const [res, amt] of Object.entries(nextH.cost)) {
+      const have = state.inventory[res] || 0;
+      const pill = document.createElement('span');
+      pill.className = `cost-pill${have < amt ? ' short' : ''}`;
+      pill.textContent = `${have}/${amt} ${RESOURCE_META[res]?.label || res}`;
+      hCosts.appendChild(pill);
+    }
+    hInfo.appendChild(hCosts);
+    const hBtn = document.createElement('button');
+    hBtn.className = 'craft-btn';
+    hBtn.type = 'button';
+    hBtn.textContent = 'Upgrade';
+    hBtn.disabled = !nextH.affordable || state.scene !== 'overworld';
+    hBtn.addEventListener('click', () => {
+      const evs = [];
+      const res = upgradeHearth(state, evs);
+      handleEvents(evs);
+      if (res.ok) renderCraftList();
+      syncHud(true);
+    });
+    hItem.appendChild(hInfo);
+    hItem.appendChild(hBtn);
+    craftList.appendChild(hItem);
+  }
+
   for (const r of RECIPES) {
     const owned = r.kind === 'gear' && state.gear[r.id];
     const affordable = canAfford(state.inventory, r);
@@ -453,6 +600,8 @@ function renderCraftList() {
 }
 
 function hasCraftableUpgrade() {
+  const nextH = getNextHearthUpgrade(state);
+  if (nextH && nextH.affordable) return true;
   for (const r of RECIPES) {
     if (r.kind === 'gear' && !state.gear[r.id] && canAfford(state.inventory, r)) return true;
   }
@@ -465,9 +614,10 @@ function syncHud(force = false) {
   const phase = getDayPhase(state.timeOfDay);
   phaseBadge.textContent = `Day ${state.day} · ${phase[0].toUpperCase() + phase.slice(1)}`;
 
-  hud.classList.toggle('in-cave', state.scene === 'dungeon');
+  const inCave = state.scene === 'dungeon';
+  hud.classList.toggle('in-cave', inCave);
 
-  if (state.scene === 'overworld') {
+  if (!inCave) {
     const b = getBiomeAt(state.world, state.player.x, state.player.y);
     biomeLabel.textContent = BIOME_NAMES[b] || 'Wilderness';
     dungeonBanner.classList.add('hidden');
@@ -480,16 +630,53 @@ function syncHud(force = false) {
     dungeonTitle.textContent = dg ? `${dg.name}` : 'Vault';
     if (dg?.relicCollected) {
       dungeonHint.textContent = 'Portal open at bottom Vault!';
+    } else if (dg?.player?.surgeActive) {
+      dungeonHint.textContent = `SURGE! ×${dg.player.flowCombo} · Tap Pulse!`;
     } else {
       dungeonHint.textContent = state.gear.glider
-        ? 'Glide & climb · Exit at bottom'
-        : state.gear.cloak
-          ? 'Carve & brake · Exit at bottom'
-          : 'Drag left/right to steer · Exit at bottom';
+        ? 'Glide, Hoop & Pulse · Exit bottom'
+        : 'Steer & Pulse Buds · Exit bottom';
     }
     minimapWrap.classList.add('hidden');
     btnLeaveDungeon.classList.remove('hidden');
   }
+
+  // Status pill (Weather / Forage Streak / Buffs)
+  const badges = [];
+  if (!inCave && state.player.forageStreak >= 2) {
+    badges.push(`Streak ×${state.player.forageStreak}`);
+  }
+  if (!inCave && state.weather?.type && state.weather.type !== WEATHER_TYPES.CALM) {
+    const wLabels = {
+      [WEATHER_TYPES.SUNBEAM]: 'Sunbeam',
+      [WEATHER_TYPES.BREEZE]: 'Breeze',
+      [WEATHER_TYPES.FIREFLIES]: 'Fireflies',
+      [WEATHER_TYPES.STARFALL]: 'Starfall'
+    };
+    if (wLabels[state.weather.type]) badges.push(wLabels[state.weather.type]);
+  }
+  if ((state.buffs?.tailwind || 0) > 0) badges.push(`Tailwind ${Math.ceil(state.buffs.tailwind)}s`);
+  if ((state.buffs?.flowElixir || 0) > 0) badges.push(`Elixir ${Math.ceil(state.buffs.flowElixir)}s`);
+  if (badges.length > 0) {
+    statusPill.textContent = badges.join(' · ');
+    statusPill.classList.remove('hidden');
+  } else {
+    statusPill.classList.add('hidden');
+  }
+
+  // Pulse / Dash button state & cooldown ring
+  btnPulse.classList.toggle('in-cave', inCave);
+  pulseLabel.textContent = inCave ? 'Pulse' : 'Dash';
+  let cdFrac = 0;
+  if (inCave && state.activeDungeon?.player) {
+    const dp = state.activeDungeon.player;
+    cdFrac = dp.pulseCooldown > 0 ? Math.min(1, dp.pulseCooldown / Math.max(0.1, dp.pulseMaxCd || 1.4)) : 0;
+  } else if (!inCave) {
+    const maxCd = OW_PLAYER.DASH_COOLDOWN * (state.gear.spring_boots ? OW_PLAYER.DASH_BOOT_CD_MULT : 1) * ((state.hearthLevel || 1) >= 3 ? OW_PLAYER.DASH_HEARTH3_CD_MULT : 1);
+    cdFrac = state.player.dashCooldown > 0 ? Math.min(1, state.player.dashCooldown / Math.max(0.1, maxCd)) : 0;
+  }
+  btnPulse.style.setProperty('--cd-pct', `${Math.round(cdFrac * 100)}%`);
+  btnPulse.classList.toggle('cooling', cdFrac > 0.02);
 
   // Vitals
   if (state.mode === 'cozy') {
@@ -505,12 +692,12 @@ function syncHud(force = false) {
   // Contextual Action button
   if (state.placementMode) {
     placementBar.classList.remove('hidden');
-    placementText.textContent = `Place ${state.placementMode}`;
+    placementText.textContent = `Place ${state.placementMode.replace('_', ' ')}`;
     btnAction.classList.remove('hidden');
     actionLabel.textContent = 'Place';
   } else {
     placementBar.classList.add('hidden');
-    if (state.scene === 'dungeon') {
+    if (inCave) {
       const nearPortal = Boolean(state.activeDungeon?.player?.nearPortal);
       if (nearPortal) {
         btnAction.classList.remove('hidden');
@@ -520,15 +707,20 @@ function syncHud(force = false) {
       }
     } else if (state.interactable) {
       btnAction.classList.remove('hidden');
-      const short = state.interactable.kind === 'entrance'
+      const k = state.interactable.kind;
+      const short = k === 'entrance'
         ? (state.interactable.cleared ? `T${state.interactable.target.tier} Vault` : `Enter T${state.interactable.target.tier}`)
-        : state.interactable.kind === 'node'
+        : k === 'node'
           ? 'Gather'
-          : state.interactable.kind === 'waystone'
+          : k === 'waystone'
             ? 'Warp'
-            : state.interactable.kind === 'roast'
-              ? 'Roast'
-              : 'Take';
+            : k === 'hearth_warp'
+              ? 'Warp'
+              : k === 'hearth_upgrade'
+                ? 'Upgrade'
+                : k === 'roast'
+                  ? 'Roast'
+                  : 'Take';
       actionLabel.textContent = short;
     } else {
       btnAction.classList.add('hidden');
@@ -548,31 +740,44 @@ function syncHud(force = false) {
   if (hasCraftableUpgrade()) craftDot.classList.remove('hidden');
   else craftDot.classList.add('hidden');
 
-  // Compact inventory strip
-  if (force || true) {
-    const showOrder = [
-      RESOURCE.WOOD,
-      RESOURCE.STONE,
-      RESOURCE.BERRY,
-      RESOURCE.FIBER,
-      RESOURCE.MOSS,
-      RESOURCE.AMBER_SHARD,
-      RESOURCE.ECHO_CRYSTAL,
-      RESOURCE.GALE_FEATHER,
-      RESOURCE.SUNSTONE
-    ];
-    let html = '';
-    for (const key of showOrder) {
-      const amt = state.inventory[key] || 0;
-      if (amt <= 0 && !['wood', 'stone', 'berry', 'fiber'].includes(key)) continue;
-      const meta = RESOURCE_META[key];
-      html += `<span class="inv-pill"><i class="inv-dot" style="background:${meta.color}"></i>${amt} ${meta.short}</span>`;
-    }
+  // Compact inventory strip (dirty-checked to prevent DOM thrash!)
+  const showOrder = [
+    RESOURCE.WOOD,
+    RESOURCE.STONE,
+    RESOURCE.BERRY,
+    RESOURCE.FIBER,
+    RESOURCE.MOSS,
+    RESOURCE.CRYSTAL,
+    RESOURCE.AMBER_SHARD,
+    RESOURCE.ECHO_CRYSTAL,
+    RESOURCE.GALE_FEATHER,
+    RESOURCE.SUNSTONE
+  ];
+  let html = '';
+  for (const key of showOrder) {
+    const amt = state.inventory[key] || 0;
+    if (amt <= 0 && !['wood', 'stone', 'berry', 'fiber', 'crystal'].includes(key)) continue;
+    const meta = RESOURCE_META[key];
+    html += `<span class="inv-pill"><i class="inv-dot" style="background:${meta.color}"></i>${amt} ${meta.short}</span>`;
+  }
+  if (force || html !== lastInvHtml) {
+    lastInvHtml = html;
     invStrip.innerHTML = html;
   }
 
+  // Recompute cached insets when scene changes or forced
+  if (force || lastHudScene !== state.scene) {
+    lastHudScene = state.scene;
+    if (inCave) {
+      recomputeCaveInsets();
+    } else if (stickZoneEl && cachedStickTop !== '72px') {
+      cachedStickTop = '72px';
+      stickZoneEl.style.top = '72px';
+    }
+  }
+
   // Minimap
-  if (state.scene === 'overworld') {
+  if (!inCave) {
     renderWorldMap(minimapCtx, minimapCanvas.width, state, false);
   }
 }
@@ -651,7 +856,10 @@ const openMap = () => {
   closeAllModals();
   if (!open) {
     renderWorldMap(bigMapCtx, bigMapCanvas.width, state, true);
-    mapStats.textContent = `${state.clearedDungeons.size}/${state.world.entrances.length} Vaults cleared · Seed: ${state.seed}`;
+    const mt = getMasteryTotals();
+    const shrineTotal = state.world.shrines?.length || 0;
+    const shrineDone = state.solvedShrines?.size || 0;
+    mapStats.textContent = `${state.clearedDungeons.size}/${state.world.entrances.length} Vaults · ★ ${mt.stars}/${mt.maxStars} · Shrines ${shrineDone}/${shrineTotal} · Seed: ${state.seed}`;
     mapModal.classList.remove('hidden');
     state.paused = true;
   }
@@ -747,6 +955,11 @@ for (const backdrop of [craftSheet, mapModal, settingsModal]) {
 
 inputMgr.setCallbacks({
   onAnyInput: () => audio.unlock(),
+  onTap: () => {
+    if (!isTitle && !anyModalOpen() && !state.placementMode) {
+      inputMgr.triggerPulse();
+    }
+  },
   onCraft: openCraft,
   onMap: openMap,
   onCancel: () => {
@@ -797,7 +1010,9 @@ function frame(nowMs) {
   }
 
   if (!isTitle) {
-    const inp = anyModalOpen() ? { moveX: 0, moveY: 0, jumpHeld: false, jumpPressed: false, jumpReleased: false, actionPressed: false } : inputMgr.readInput();
+    const inp = anyModalOpen()
+      ? { moveX: 0, moveY: 0, jumpHeld: false, jumpPressed: false, jumpReleased: false, pulseHeld: false, pulsePressed: false, actionPressed: false }
+      : inputMgr.readInput();
 
     if (inp.actionPressed && !anyModalOpen() && !state.transition.active) {
       const evs = [];
@@ -810,6 +1025,7 @@ function frame(nowMs) {
       const evs = stepGame(state, DG_PHYS.FIXED_DT, inp);
       inp.jumpPressed = false;
       inp.jumpReleased = false;
+      inp.pulsePressed = false;
       if (evs.length > 0) handleEvents(evs);
       accumulator -= DG_PHYS.FIXED_DT;
     }
@@ -834,17 +1050,9 @@ function frame(nowMs) {
   ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
 
   if (isTitle || state.scene === 'overworld') {
-    const stickEl = document.getElementById('stick-zone');
-    if (stickEl) stickEl.style.top = '72px';
     owRenderer.render(ctx, viewW, viewH, state, particles, simTime, isTitle);
   } else {
-    const hudRect = hud.getBoundingClientRect();
-    const invRect = invStrip.getBoundingClientRect();
-    const topInset = Math.ceil((hudRect.height > 0 ? hudRect.bottom : 104) + 8);
-    const bottomInset = Math.ceil((invRect.height > 0 ? Math.max(0, viewH - invRect.top) : 48) + 8);
-    const stickEl = document.getElementById('stick-zone');
-    if (stickEl) stickEl.style.top = `${topInset}px`;
-    driftRenderer.render(ctx, viewW, viewH, state, particles, simTime, { top: topInset, bottom: bottomInset });
+    driftRenderer.render(ctx, viewW, viewH, state, particles, simTime, { top: cachedCaveTopInset, bottom: cachedCaveBottomInset });
   }
 
   // Smooth fade transition between surface & dungeon

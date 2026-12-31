@@ -6,6 +6,7 @@
 
 import {
   WORLD_SIZE,
+  OW_TILE,
   SPAWN_TX,
   SPAWN_TY,
   BIOME,
@@ -522,6 +523,7 @@ export function generateOverworld(seedInput = 'hearth-1') {
         else if (r < 0.090) tryAddNode(tx, ty, RESOURCE.FIBER, 2);
         else if (r < 0.105) tryAddNode(tx, ty, RESOURCE.BERRY, 2);
         else if (r < 0.115) tryAddNode(tx, ty, RESOURCE.STONE, 1);
+        else if (r < 0.120) tryAddNode(tx, ty, RESOURCE.CRYSTAL, 1);
       } else if (b === BIOME.HIGHLANDS) {
         if (r < 0.042) tryAddNode(tx, ty, RESOURCE.STONE, 2);
         else if (r < 0.064) tryAddNode(tx, ty, RESOURCE.FIBER, 2);
@@ -533,6 +535,191 @@ export function generateOverworld(seedInput = 'hearth-1') {
         else if (r < 0.095) tryAddNode(tx, ty, RESOURCE.BERRY, 2);
       }
     }
+  }
+
+  // Ensure at least 2 reachable Quartz nodes exist in Grove for early taste
+  let groveQuartz = 0;
+  for (const n of nodes) {
+    if (n.type === RESOURCE.CRYSTAL && tiles[tileIndex(n.tx, n.ty)] === BIOME.GROVE && reach0[tileIndex(n.tx, n.ty)]) {
+      groveQuartz++;
+    }
+  }
+  for (let tries = 0; tries < 200 && groveQuartz < 2; tries++) {
+    const ang = rng() * Math.PI * 2;
+    const dist = randRange(rng, 20, 28.5);
+    const tx = Math.round(SPAWN_TX + Math.cos(ang) * dist);
+    const ty = Math.round(SPAWN_TY + Math.sin(ang) * dist);
+    if (inBounds(tx, ty) && tiles[tileIndex(tx, ty)] === BIOME.GROVE && reach0[tileIndex(tx, ty)]) {
+      if (tryAddNode(tx, ty, RESOURCE.CRYSTAL, 1)) groveQuartz++;
+    }
+  }
+
+  // 9. Place 4 Overworld Chime Shrines (3 resonant stones spaced 3–5 tiles apart)
+  const shrineSpecs = [
+    { id: 'shrine-meadow', biome: BIOME.MEADOW, tier: 1, reach: reach0, minD: 8, maxD: 16, reward: { [RESOURCE.CRYSTAL]: 2, [RESOURCE.AMBER_SHARD]: 1, [RESOURCE.MOSS]: 2 } },
+    { id: 'shrine-grove', biome: BIOME.GROVE, tier: 2, reach: reach0, minD: 20, maxD: 28, reward: { [RESOURCE.CRYSTAL]: 2, [RESOURCE.AMBER_SHARD]: 1, [RESOURCE.FIBER]: 3 } },
+    { id: 'shrine-highlands', biome: BIOME.HIGHLANDS, tier: 3, reach: reachGloves, minD: 32.5, maxD: 37.5, reward: { [RESOURCE.CRYSTAL]: 3, [RESOURCE.STONE]: 3, [RESOURCE.MOSS]: 2 } },
+    { id: 'shrine-drift', biome: BIOME.DRIFT_ISLES, tier: 4, reach: reachGlider, minD: 37, maxD: 43, reward: { [RESOURCE.CRYSTAL]: 3, [RESOURCE.BERRY]: 3, [RESOURCE.MOSS]: 3 } }
+  ];
+  const shrines = [];
+  const shrineOccupied = new Set();
+  for (const e of entrances) {
+    shrineOccupied.add(tileIndex(e.tx, e.ty));
+  }
+  shrineOccupied.add(tileIndex(SPAWN_TX, SPAWN_TY));
+
+  function canPlaceShrineStone(tx, ty, reachMap) {
+    if (!inBounds(tx, ty) || tx < 3 || ty < 3 || tx > WORLD_SIZE - 4 || ty > WORLD_SIZE - 4) return false;
+    const idx = tileIndex(tx, ty);
+    if (!reachMap[idx]) return false;
+    if (shrineOccupied.has(idx)) return false;
+    const b = tiles[idx];
+    if (b !== BIOME.MEADOW && b !== BIOME.GROVE && b !== BIOME.HIGHLANDS && b !== BIOME.DRIFT_ISLES) return false;
+    if (entrances.some((e) => Math.hypot(e.tx - tx, e.ty - ty) < 2.2)) return false;
+    if (Math.hypot(tx - SPAWN_TX, ty - SPAWN_TY) < 4.5) return false;
+    return true;
+  }
+
+  function hasCleanShrineSpan(a, b, reachMap) {
+    const steps = 8;
+    for (let i = 1; i < steps; i++) {
+      const f = i / steps;
+      const tx = Math.round(a.tx + (b.tx - a.tx) * f);
+      const ty = Math.round(a.ty + (b.ty - a.ty) * f);
+      if (!inBounds(tx, ty) || !reachMap[tileIndex(tx, ty)]) return false;
+    }
+    return true;
+  }
+
+  for (const spec of shrineSpecs) {
+    let stones = null;
+    for (let tries = 0; tries < 260 && !stones; tries++) {
+      let cx, cy;
+      if (spec.biome === BIOME.DRIFT_ISLES) {
+        const ic = isleCenters[tries % isleCenters.length];
+        cx = ic.x + randInt(rng, -2, 2);
+        cy = ic.y + randInt(rng, -2, 2);
+      } else {
+        const ang = rng() * Math.PI * 2;
+        const d = randRange(rng, spec.minD, spec.maxD);
+        cx = Math.round(SPAWN_TX + Math.cos(ang) * d);
+        cy = Math.round(SPAWN_TY + Math.sin(ang) * d);
+      }
+      if (!inBounds(cx, cy) || tiles[tileIndex(cx, cy)] !== spec.biome) continue;
+      if (!canPlaceShrineStone(cx, cy, spec.reach)) continue;
+      const baseAng = rng() * Math.PI * 2;
+      const rad = spec.biome === BIOME.DRIFT_ISLES ? 2.6 : randRange(rng, 2.6, 3.5);
+      const pts = [{ tx: cx, ty: cy, lit: false }];
+      let ok = true;
+      for (let k = 0; k < 2; k++) {
+        const a = baseAng + (k === 0 ? 0 : 2.1 + randRange(rng, -0.35, 0.35));
+        const sx = Math.round(cx + Math.cos(a) * rad);
+        const sy = Math.round(cy + Math.sin(a) * rad);
+        if (
+          !canPlaceShrineStone(sx, sy, spec.reach) ||
+          pts.some((p) => Math.hypot(p.tx - sx, p.ty - sy) < 2.2) ||
+          !pts.every((p) => hasCleanShrineSpan(p, { tx: sx, ty: sy }, spec.reach))
+        ) {
+          ok = false;
+          break;
+        }
+        pts.push({ tx: sx, ty: sy, lit: false });
+      }
+      if (ok) stones = pts;
+    }
+    if (!stones) {
+      // Guaranteed fallback: pick 3 nearby valid tiles in reach map near anchor
+      const anchor = spec.biome === BIOME.DRIFT_ISLES
+        ? isleCenters[0]
+        : entrances.find((e) => e.tier === spec.tier) || { x: SPAWN_TX + 8, y: SPAWN_TY };
+      const ax = anchor.x ?? anchor.tx;
+      const ay = anchor.y ?? anchor.ty;
+      const cands = [];
+      for (let oy = -6; oy <= 6; oy++) {
+        for (let ox = -6; ox <= 6; ox++) {
+          const tx = ax + ox;
+          const ty = ay + oy;
+          if (Math.hypot(ox, oy) >= 2 && canPlaceShrineStone(tx, ty, spec.reach)) {
+            cands.push({ tx, ty });
+          }
+        }
+      }
+      if (cands.length >= 3) {
+        const p0 = cands[0];
+        const p1 = cands.find((c) => Math.hypot(c.tx - p0.tx, c.ty - p0.ty) >= 2.2) || cands[1];
+        const p2 = cands.find((c) => Math.hypot(c.tx - p0.tx, c.ty - p0.ty) >= 2.2 && Math.hypot(c.tx - p1.tx, c.ty - p1.ty) >= 2.2) || cands[2];
+        stones = [p0, p1, p2].map((p) => ({ tx: p.tx, ty: p.ty, lit: false }));
+      }
+    }
+    if (stones) {
+      for (const st of stones) {
+        const sIdx = tileIndex(st.tx, st.ty);
+        shrineOccupied.add(sIdx);
+        // Clear any node directly sitting on a shrine stone so visuals stay clean
+        const existingIdx = nodes.findIndex((n) => n.tx === st.tx && n.ty === st.ty);
+        if (existingIdx !== -1) nodes.splice(existingIdx, 1);
+      }
+      const centerTx = stones.reduce((s, p) => s + p.tx, 0) / stones.length;
+      const centerTy = stones.reduce((s, p) => s + p.ty, 0) / stones.length;
+      shrines.push({
+        id: spec.id,
+        biome: spec.biome,
+        tier: spec.tier,
+        tx: Math.round(centerTx),
+        ty: Math.round(centerTy),
+        stones,
+        solved: false,
+        activeTimer: 0,
+        maxTimer: 9.0,
+        reward: spec.reward
+      });
+    }
+  }
+
+  // 10. Populate 10 roaming cozy wisps (8 Ember Wisps + 2 Guide Wisps)
+  const wisps = [];
+  const wispSpecs = [
+    { kind: 'guide', minD: 5, maxD: 12, reach: reach0 },
+    { kind: 'guide', minD: 14, maxD: 24, reach: reach0 },
+    { kind: 'ember', minD: 5, maxD: 14, reach: reach0 },
+    { kind: 'ember', minD: 8, maxD: 18, reach: reach0 },
+    { kind: 'ember', minD: 10, maxD: 20, reach: reach0 },
+    { kind: 'ember', minD: 16, maxD: 25, reach: reach0 },
+    { kind: 'ember', minD: 18, maxD: 28, reach: reach0 },
+    { kind: 'ember', minD: 20, maxD: 28, reach: reach0 },
+    { kind: 'ember', minD: 31, maxD: 37, reach: reachGloves },
+    { kind: 'ember', minD: 32, maxD: 38, reach: reachGloves }
+  ];
+  for (let i = 0; i < wispSpecs.length; i++) {
+    const ws = wispSpecs[i];
+    let wx = (SPAWN_TX + Math.cos(i * 0.7) * 7) * OW_TILE;
+    let wy = (SPAWN_TY + Math.sin(i * 0.7) * 7) * OW_TILE;
+    for (let tries = 0; tries < 80; tries++) {
+      const ang = rng() * Math.PI * 2;
+      const d = randRange(rng, ws.minD, ws.maxD);
+      const tx = Math.round(SPAWN_TX + Math.cos(ang) * d);
+      const ty = Math.round(SPAWN_TY + Math.sin(ang) * d);
+      if (inBounds(tx, ty) && ws.reach[tileIndex(tx, ty)]) {
+        wx = (tx + 0.5) * OW_TILE;
+        wy = (ty + 0.5) * OW_TILE;
+        break;
+      }
+    }
+    wisps.push({
+      id: `wisp-${i + 1}`,
+      kind: ws.kind,
+      x: wx,
+      y: wy,
+      homeX: wx,
+      homeY: wy,
+      vx: 0,
+      vy: 0,
+      phase: rng() * Math.PI * 2,
+      respawnTimer: 0,
+      guideTarget: null,
+      guideTimer: 0,
+      temp: false
+    });
   }
 
   // Reveal initial clearing around spawn
@@ -564,6 +751,8 @@ export function generateOverworld(seedInput = 'hearth-1') {
     structures,
     nodes,
     nodeAt,
+    shrines,
+    wisps,
     bridgeTiles: new Set(),
     droppedSatchels: [],
     isleCenters
@@ -584,6 +773,12 @@ export function getWorldReachabilityReport(world) {
     };
   });
 
+  const shrineChecks = (world.shrines || []).map((sh) => {
+    const reachMap = sh.tier <= 2 ? reach0 : sh.tier === 3 ? reachGloves : reachGlider;
+    const allStonesReachable = sh.stones.every((st) => Boolean(reachMap[tileIndex(st.tx, st.ty)]));
+    return { id: sh.id, tier: sh.tier, reachable: allStonesReachable };
+  });
+
   const starterCounts = { wood: 0, stone: 0, berry: 0, fiber: 0, moss: 0 };
   for (const n of world.nodes) {
     if (Math.hypot(n.tx - world.spawn.tx, n.ty - world.spawn.ty) <= 14) {
@@ -593,7 +788,9 @@ export function getWorldReachabilityReport(world) {
 
   return {
     allEntrancesReachable: entranceChecks.every((c) => c.reachable),
+    allShrinesReachable: shrineChecks.every((c) => c.reachable),
     entranceChecks,
+    shrineChecks,
     starterCounts
   };
 }

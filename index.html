@@ -34,6 +34,9 @@
         <button id="btn-action" class="touch-btn secondary hidden" type="button">
           <span id="action-label">Act</span>
         </button>
+        <button id="btn-pulse" class="touch-btn primary" type="button" aria-label="Drift Dash or Lantern Pulse">
+          <span id="pulse-label">Dash</span>
+        </button>
       </div>
     </div>
 
@@ -64,6 +67,7 @@
           </div>
           <div id="explorer-pill" class="explorer-pill hidden">Explorer Mode</div>
         </div>
+        <div id="status-pill" class="status-pill hidden" aria-live="polite"></div>
       </div>
 
       <div class="hud-right">
@@ -144,6 +148,7 @@
         <canvas id="big-map-canvas" width="320" height="320"></canvas>
         <div class="map-legend">
           <span><i class="dot fire"></i>Camp</span>
+          <span><i class="dot shrine"></i>Shrine</span>
           <span><i class="dot t1"></i>T1 Burrow</span>
           <span><i class="dot t2"></i>T2 Grotto</span>
           <span><i class="dot t3"></i>T3 Spire</span>
@@ -171,7 +176,7 @@
           </div>
           <div class="setting-row">
             <span>Version</span>
-            <code>v10</code>
+            <code>v11</code>
           </div>
           <div class="settings-actions">
             <button id="btn-install-pwa" class="btn-primary hidden" type="button">Install App</button>

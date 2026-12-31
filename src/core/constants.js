@@ -59,7 +59,8 @@ export const STRUCTURE = {
   HEARTH: 'hearth',
   CAMPFIRE: 'campfire',
   BRIDGE: 'bridge',
-  WAYSTONE: 'waystone'
+  WAYSTONE: 'waystone',
+  WIND_CHIME: 'wind_chime'
 };
 
 // Overworld player tuning
@@ -74,7 +75,92 @@ export const OW_PLAYER = {
   AUTO_SATCHEL_SEC: 0.6,
   AUTO_GATHER_SEC: 1.05,
   AUTO_ENTER_SEC: 1.5,
-  REENTER_CLEAR_DIST: OW_TILE * 2.2
+  REENTER_CLEAR_DIST: OW_TILE * 2.2,
+  // Drift Dash, Brook-Hop, Forage Streak & Tailwind tuning
+  DASH_SPEED: 420,
+  DASH_DURATION: 0.25,
+  DASH_COOLDOWN: 1.05,
+  DASH_BOOT_CD_MULT: 0.74,
+  DASH_HEARTH3_CD_MULT: 0.85,
+  DASH_HARVEST_RADIUS: 42,
+  BROOK_HOP_MAX_TILES: 2.6,
+  GLIDER_DASH_MULT: 1.45,
+  PING_RADIUS: 115,
+  PING_LANTERN_MULT: 1.32,
+  PING_CHARM_MULT: 1.6,
+  FORAGE_STREAK_WINDOW: 4.5,
+  FORAGE_STREAK_CHARM_MULT: 1.35,
+  STREAK_GATHER_SEC: 0.55,
+  TAILWIND_SPEED_MULT: 1.30,
+  TAILWIND_DURATION: 4.0,
+  WIND_CHIME_RADIUS_TILES: 3.5
+};
+
+// Lantern Drift active pulse, combo & surge tuning (empirically tuned via sim/tune-physics.mjs)
+export const DRIFT_TUNING = {
+  PULSE_SPEED: 245,
+  PULSE_UP_VEL: -230,
+  PULSE_RADIUS: 96,
+  PULSE_LANTERN_MULT: 1.30,
+  PULSE_CHARM_MULT: 1.25,
+  PULSE_CD_BASE: 1.40,
+  PULSE_CD_CLOAK: 1.15,
+  PULSE_CD_GLIDER: 0.94,
+  PULSE_CD_SURGE: 0.82,
+  COMBO_WINDOW: 1.65,
+  SURGE_THRESHOLD: 7,
+  SURGE_GRACE: 2.6,
+  SURGE_MAGNET_R: 68,
+  SURGE_CHARM_MAGNET_R: 92,
+  HOOP_BOOST: 195,
+  BUD_UPDRAFT_VY: -215,
+  BUD_UPDRAFT_R: 72,
+  BUD_UPDRAFT_SEC: 2.6
+};
+
+// Sanctuary Hearth upgrade tiers (Lv 1–4)
+export const HEARTH_TIERS = {
+  1: {
+    level: 1,
+    name: 'Starter Hearth',
+    aura: 4.5,
+    regenMult: 1.0,
+    cost: null,
+    desc: 'Warm resting circle for basic berry roasting.'
+  },
+  2: {
+    level: 2,
+    name: 'Kindled Hearth',
+    aura: 6.5,
+    regenMult: 1.3,
+    cost: { [RESOURCE.WOOD]: 8, [RESOURCE.STONE]: 6, [RESOURCE.AMBER_SHARD]: 1 },
+    desc: 'Wider 6.5-tile aura & 60s Hearth Blessing (-25% cold/energy drain).'
+  },
+  3: {
+    level: 3,
+    name: 'Quartz Spire',
+    aura: 8.5,
+    regenMult: 1.5,
+    cost: { [RESOURCE.WOOD]: 10, [RESOURCE.STONE]: 8, [RESOURCE.CRYSTAL]: 3, [RESOURCE.ECHO_CRYSTAL]: 1 },
+    desc: '-15% Dash cooldown & unlocks Bidirectional Waystone Network.'
+  },
+  4: {
+    level: 4,
+    name: 'Sunlit Sanctuary',
+    aura: 11.0,
+    regenMult: 1.8,
+    cost: { [RESOURCE.STONE]: 12, [RESOURCE.CRYSTAL]: 5, [RESOURCE.GALE_FEATHER]: 2 },
+    sunstoneAltCost: { [RESOURCE.CRYSTAL]: 3 },
+    desc: '11-tile aura, Forage bonus every 2nd gather & daytime energy regen.'
+  }
+};
+
+export const WEATHER_TYPES = {
+  CALM: 'calm',
+  SUNBEAM: 'sunbeam',
+  BREEZE: 'breeze',
+  FIREFLIES: 'fireflies',
+  STARFALL: 'starfall'
 };
 
 // Peaceful survival tuning
