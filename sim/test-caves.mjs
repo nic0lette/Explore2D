@@ -152,4 +152,72 @@ test('Auto-gather/enter are deliberate and exited cave stays locked until walkin
   assert.ok(gFull.some((e) => e.type === 'auto_interact' && e.kind === 'node'), 'Should auto-gather after AUTO_GATHER_SEC');
 });
 
+test('Lantern Drift uses bottom-only exit, gravity-driven upgrades, and non-softlocking gate bounce', () => {
+  const makeDriftRun = (gear = {}) => {
+    const s = createGameState({ seed: 'drift-prog', caveStyle: 'drift' });
+    Object.assign(s.gear, gear);
+    const ent = s.world.entrances.find((e) => e.tier === 1);
+    enterDungeonInstant(s, ent, []);
+    // Clear wind currents & islands along spawn drop line so comparison isolates gravity/gear
+    s.activeDungeon.currents = [];
+    s.activeDungeon.islands = [];
+    s.activeDungeon.spores = [];
+    return s;
+  };
+
+  // 1. Bottom-only exit portal
+  const baseCheck = makeDriftRun();
+  const c0 = baseCheck.activeDungeon;
+  assert.equal(c0.portalPos.x, c0.relicPos.x, 'Drift exit portal X should match bottom relic');
+  assert.equal(c0.portalPos.y, c0.relicPos.y, 'Drift exit portal Y should match bottom relic');
+  assert.equal(c0.player.nearPortal, false, 'Player must not start near exit portal');
+
+  c0.player.x = c0.relicPos.x;
+  c0.player.y = c0.relicPos.y;
+  stepDriftCave(baseCheck, 1 / 60, {}, []);
+  assert.equal(c0.relicCollected, true, 'Expected relic claimed at bottom sanctum');
+  assert.equal(c0.player.nearPortal, true, 'Expected nearPortal true at bottom sanctum after claiming relic');
+
+  // 2. Neutral fall speed progression: base > cloak > glider
+  const baseFall = makeDriftRun();
+  const cloakFall = makeDriftRun({ cloak: true });
+  const gliderFall = makeDriftRun({ glider: true });
+  for (let i = 0; i < 60; i++) {
+    stepDriftCave(baseFall, 1 / 60, {}, []);
+    stepDriftCave(cloakFall, 1 / 60, {}, []);
+    stepDriftCave(gliderFall, 1 / 60, {}, []);
+  }
+  const dyBase = baseFall.activeDungeon.player.y - baseFall.activeDungeon.spawn.y;
+  const dyCloak = cloakFall.activeDungeon.player.y - cloakFall.activeDungeon.spawn.y;
+  const dyGlider = gliderFall.activeDungeon.player.y - gliderFall.activeDungeon.spawn.y;
+  assert.ok(dyBase > dyCloak + 20, `Expected base fall (${dyBase.toFixed(1)}) faster than cloak (${dyCloak.toFixed(1)})`);
+  assert.ok(dyCloak > dyGlider + 20, `Expected cloak fall (${dyCloak.toFixed(1)}) faster than glider (${dyGlider.toFixed(1)})`);
+
+  // 3. Holding up brakes fall without gear, climbs upward with Leaf Glider
+  const baseUp = makeDriftRun();
+  const gliderUp = makeDriftRun({ glider: true });
+  baseUp.activeDungeon.player.y = 400;
+  gliderUp.activeDungeon.player.y = 400;
+  for (let i = 0; i < 90; i++) {
+    stepDriftCave(baseUp, 1 / 60, { moveY: -1 }, []);
+    stepDriftCave(gliderUp, 1 / 60, { moveY: -1 }, []);
+  }
+  assert.ok(baseUp.activeDungeon.player.y > 400, `Expected zero-gear holding up to still descend, got y=${baseUp.activeDungeon.player.y.toFixed(1)}`);
+  assert.ok(gliderUp.activeDungeon.player.y < 360, `Expected Leaf Glider holding up to climb, got y=${gliderUp.activeDungeon.player.y.toFixed(1)}`);
+
+  // 4. Closed root curtain bounces zero-gear player high enough to reach bellY
+  const bounceRun = makeDriftRun();
+  const bc = bounceRun.activeDungeon;
+  const g = bc.gates[0];
+  bc.player.x = g.bellX;
+  bc.player.y = g.y - 5;
+  bc.player.vy = 180;
+  let minY = bc.player.y;
+  for (let i = 0; i < 90; i++) {
+    stepDriftCave(bounceRun, 1 / 60, {}, []);
+    minY = Math.min(minY, bc.player.y);
+  }
+  assert.ok(minY <= g.bellY + 20, `Expected root curtain bounce to reach bell height (minY=${minY.toFixed(1)}, bellY=${g.bellY})`);
+});
+
 console.log(`\nAll ${passed} cave tests passed!`);

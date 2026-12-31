@@ -26,7 +26,8 @@ export function generateDriftCave(worldSeed, entranceId, tier = 1) {
   const darkBands = []; // misty atmospheric bands widened by Moss Lantern
 
   const spawn = { x: width * 0.5, y: 110 };
-  const portalPos = { x: width * 0.5, y: 100 };
+  const relicPos = { x: width * 0.5, y: height - 125 };
+  const portalPos = { x: relicPos.x, y: relicPos.y };
 
   // Build organic winding path centerline so every cavern is effortlessly navigable
   const pathPoints = [];
@@ -128,14 +129,27 @@ export function generateDriftCave(worldSeed, entranceId, tier = 1) {
     alpha: 1
   });
 
+  // Guarantee 2 bouncy spore pads along the top of the root curtain so zero-gear players can bounce up to the bell
+  const gatePadSpots = [
+    { id: 'sp-gate-bell', x: bellX, y: gateY - 34 },
+    { id: 'sp-gate-alt', x: Math.max(84, Math.min(width - 84, width - bellX)), y: gateY - 34 }
+  ];
+  for (const pad of gatePadSpots) {
+    for (let i = islands.length - 1; i >= 0; i--) {
+      const o = islands[i];
+      if (Math.hypot(pad.x - o.x, pad.y - o.y) < o.r + 28) {
+        islands.splice(i, 1);
+      }
+    }
+    spores.push({ id: pad.id, x: pad.x, y: pad.y, r: 22, pulse: 0 });
+  }
+
   // Add atmospheric mist bands (softened & widened by Moss Lantern)
   if (tier >= 2) {
     darkBands.push({ y0: height * 0.28, y1: height * 0.62 });
   } else {
     darkBands.push({ y0: height * 0.36, y1: height * 0.54 });
   }
-
-  const relicPos = { x: width * 0.5, y: height - 125 };
 
   return {
     style: 'drift',
@@ -168,7 +182,7 @@ export function generateDriftCave(worldSeed, entranceId, tier = 1) {
       trail: [],
       chimeCombo: 0,
       chimeComboTimer: 0,
-      nearPortal: true,
+      nearPortal: false,
       sway: 0
     }
   };
@@ -180,7 +194,7 @@ export function stepDriftCave(state, dt, input, events) {
   const p = cave.player;
   const gear = state.gear;
 
-  // Dreamy buoyant steering — press & drag anywhere (or WASD/Arrows)
+  // Gravity-driven drift steering — brisk fall at first, progressive control from gear!
   let ix = input.moveX || 0;
   let iy = input.moveY || 0;
   const mag = Math.hypot(ix, iy);
@@ -189,17 +203,58 @@ export function stepDriftCave(state, dt, input, events) {
     iy /= mag;
   }
 
-  const accel = gear.glider ? 520 : 410;
-  const maxSpeed = gear.glider ? 255 : 210;
-  const drag = gear.glider ? 2.4 : 2.1;
+  let gravity;
+  let maxFall;
+  let horizAccel;
+  let maxHoriz;
+  let horizDrag;
+  let vertDrag;
+  let upThrust;
+  let downThrust;
+  let currentMult;
 
-  if (mag > 0.08) {
-    p.vx += ix * accel * dt;
-    p.vy += iy * accel * dt;
-    if (Math.abs(ix) > 0.1) p.facing = ix > 0 ? 1 : -1;
+  if (gear.glider) {
+    gravity = 125;
+    maxFall = 128;
+    horizAccel = 560;
+    maxHoriz = 265;
+    horizDrag = 2.4;
+    vertDrag = 1.8;
+    upThrust = 360;
+    downThrust = 220;
+    currentMult = 2.6;
+  } else if (gear.cloak) {
+    gravity = 230;
+    maxFall = 188;
+    horizAccel = 445;
+    maxHoriz = 215;
+    horizDrag = 2.5;
+    vertDrag = 1.0;
+    upThrust = 210;
+    downThrust = 190;
+    currentMult = 1.9;
   } else {
-    // Gentle paper-lantern downward float when idle (super soothing!)
-    p.vy += 26 * dt;
+    gravity = 320;
+    maxFall = 255;
+    horizAccel = 360;
+    maxHoriz = 175;
+    horizDrag = 2.6;
+    vertDrag = 0.7;
+    upThrust = 155;
+    downThrust = 200;
+    currentMult = 1.5;
+  }
+
+  p.vy += gravity * dt;
+
+  if (Math.abs(ix) > 0.05) {
+    p.vx += ix * horizAccel * dt;
+    p.facing = ix > 0 ? 1 : -1;
+  }
+  if (iy < -0.05) {
+    p.vy += iy * upThrust * dt;
+  } else if (iy > 0.05) {
+    p.vy += iy * downThrust * dt;
   }
 
   // Wind current influence
@@ -208,36 +263,48 @@ export function stepDriftCave(state, dt, input, events) {
     const d = Math.hypot(p.x - c.x, p.y - c.y);
     if (d < c.r) {
       inCurrent = true;
-      const strength = (1 - d / c.r) * (gear.glider ? 2.8 : 1.7);
+      const strength = (1 - d / c.r) * currentMult;
       p.vx += c.vx * strength * dt;
       p.vy += c.vy * strength * dt;
     }
   }
 
-  // Soft air damping
-  const damp = Math.exp(-drag * dt);
-  p.vx *= damp;
-  p.vy *= damp;
+  // Separate horizontal & vertical air damping
+  p.vx *= Math.exp(-horizDrag * dt);
+  p.vy *= Math.exp(-vertDrag * dt);
 
-  const spd = Math.hypot(p.vx, p.vy);
-  const cap = inCurrent ? maxSpeed * 1.35 : maxSpeed;
-  if (spd > cap) {
-    p.vx = (p.vx / spd) * cap;
-    p.vy = (p.vy / spd) * cap;
-  }
+  const horizCap = inCurrent ? maxHoriz * 1.3 : maxHoriz;
+  if (p.vx > horizCap) p.vx = horizCap;
+  else if (p.vx < -horizCap) p.vx = -horizCap;
+
+  const fallCap = iy > 0.35 ? maxFall * 1.25 : maxFall;
+  if (p.vy > fallCap) p.vy = fallCap;
+  else if (p.vy < -420) p.vy = -420;
 
   p.x += p.vx * dt;
   p.y += p.vy * dt;
   p.sway += dt * 3;
 
-  // Soft cavern wall cushions
+  // Soft cavern wall cushions (Wall-Grip Gloves damp slides and give crisp kick-offs)
   const wallPad = 30 + DRIFT_RADIUS;
   if (p.x < wallPad) {
     p.x = wallPad;
-    p.vx = Math.abs(p.vx) * (gear.wall_gloves ? 0.65 : 0.45);
+    if (gear.wall_gloves) {
+      if (p.vy > 80) p.vy *= 0.65;
+      p.vx = Math.max(Math.abs(p.vx) * 0.7, 95);
+      if (iy < -0.15) p.vy = Math.min(p.vy, -145);
+    } else {
+      p.vx = Math.abs(p.vx) * 0.45;
+    }
   } else if (p.x > cave.width - wallPad) {
     p.x = cave.width - wallPad;
-    p.vx = -Math.abs(p.vx) * (gear.wall_gloves ? 0.65 : 0.45);
+    if (gear.wall_gloves) {
+      if (p.vy > 80) p.vy *= 0.65;
+      p.vx = -Math.max(Math.abs(p.vx) * 0.7, 95);
+      if (iy < -0.15) p.vy = Math.min(p.vy, -145);
+    } else {
+      p.vx = -Math.abs(p.vx) * 0.45;
+    }
   }
   if (p.y < 52 + DRIFT_RADIUS) {
     p.y = 52 + DRIFT_RADIUS;
@@ -264,6 +331,9 @@ export function stepDriftCave(state, dt, input, events) {
         p.vx -= bounce * vn * nx;
         p.vy -= bounce * vn * ny;
       }
+      if (gear.wall_gloves && ny < -0.2) {
+        p.vy = Math.min(p.vy, -135);
+      }
     }
   }
 
@@ -276,9 +346,12 @@ export function stepDriftCave(state, dt, input, events) {
     if (d < sp.r + DRIFT_RADIUS && d > 0.001) {
       const nx = dx / d;
       const ny = dy / d;
-      const launch = gear.spring_boots ? 340 : 265;
+      const launch = gear.spring_boots ? 380 : 285;
       p.vx = nx * launch;
-      p.vy = ny * launch - 40;
+      p.vy = ny * launch - (gear.spring_boots ? 115 : 65);
+      if (ny < 0.25) {
+        p.vy = Math.min(p.vy, -(gear.spring_boots ? 360 : 275));
+      }
       sp.pulse = 1;
       events.push({ type: 'spore_bounce', x: sp.x, y: sp.y });
     }
@@ -292,7 +365,7 @@ export function stepDriftCave(state, dt, input, events) {
         events.push({ type: 'switch', switchId: g.id, tx: g.bellX / 32, ty: g.bellY / 32, gateIds: [g.id], x: g.bellX, y: g.bellY });
       } else if (p.y > g.y - DRIFT_RADIUS - 6 && p.y < g.y + 18) {
         p.y = g.y - DRIFT_RADIUS - 6;
-        p.vy = -Math.max(95, Math.abs(p.vy) * 0.65);
+        p.vy = -Math.max(325, Math.abs(p.vy) * 0.85);
         events.push({ type: 'spore_bounce', x: p.x, y: g.y });
       }
     } else if (g.alpha > 0) {
@@ -351,10 +424,8 @@ export function stepDriftCave(state, dt, input, events) {
     if (p.trail[i].life <= 0) p.trail.splice(i, 1);
   }
 
-  // Near top entry portal OR claimed-relic sanctum portal
-  const nearEntry = Math.hypot(p.x - cave.portalPos.x, p.y - cave.portalPos.y) <= 44;
-  const nearRelicPortal = cave.relicCollected && Math.hypot(p.x - cave.relicPos.x, p.y - cave.relicPos.y) <= 50;
-  p.nearPortal = nearEntry || nearRelicPortal;
+  // Bottom-only exit portal (blooms at the Relic Sanctum once claimed)
+  p.nearPortal = Boolean(cave.relicCollected && Math.hypot(p.x - cave.relicPos.x, p.y - cave.relicPos.y) <= 56);
 
   // Gentle cozy survival clock
   if (state.mode === 'cozy') {

@@ -484,6 +484,8 @@ function syncHud(force = false) {
   const phase = getDayPhase(state.timeOfDay);
   phaseBadge.textContent = `Day ${state.day} · ${phase[0].toUpperCase() + phase.slice(1)}`;
 
+  hud.classList.toggle('in-cave', state.scene === 'dungeon');
+
   if (state.scene === 'overworld') {
     const b = getBiomeAt(state.world, state.player.x, state.player.y);
     biomeLabel.textContent = BIOME_NAMES[b] || 'Wilderness';
@@ -498,11 +500,15 @@ function syncHud(force = false) {
     dungeonBanner.classList.remove('hidden');
     dungeonTitle.textContent = dg ? `${dg.name}` : 'Vault';
     if (dg?.relicCollected) {
-      dungeonHint.textContent = style === 'dig' ? 'Portal open at bottom Vault!' : 'Relic claimed — return to Portal';
+      dungeonHint.textContent = (style === 'dig' || style === 'drift') ? 'Portal open at bottom Vault!' : 'Relic claimed — return to Portal';
     } else if (style === 'dig') {
       dungeonHint.textContent = state.gear.lantern ? 'Tap to dig down · Exit at bottom' : 'Tap to dig down · Lantern shows veins';
     } else if (style === 'drift') {
-      dungeonHint.textContent = 'Drag anywhere to glide & ring the bell';
+      dungeonHint.textContent = state.gear.glider
+        ? 'Glide & climb · Exit at bottom'
+        : state.gear.cloak
+          ? 'Carve & brake · Exit at bottom'
+          : 'Drag left/right to steer · Exit at bottom';
     } else if (dg?.darkZones?.length > 0 && !state.gear.lantern) {
       dungeonHint.textContent = 'Need Moss Lantern for shimmer ledges';
     } else {
@@ -894,18 +900,18 @@ function frame(nowMs) {
     owRenderer.render(ctx, viewW, viewH, state, particles, simTime, isTitle);
   } else {
     const style = state.activeDungeon?.style || 'platformer';
-    if (style === 'dig') {
+    if (style === 'dig' || style === 'drift') {
       const hudRect = hud.getBoundingClientRect();
       const invRect = invStrip.getBoundingClientRect();
-      const topInset = Math.ceil((hudRect.height > 0 ? hudRect.bottom : 112) + 8);
+      const topInset = Math.ceil((hudRect.height > 0 ? hudRect.bottom : 104) + 8);
       const bottomInset = Math.ceil((invRect.height > 0 ? Math.max(0, viewH - invRect.top) : 48) + 8);
       const stickEl = document.getElementById('stick-zone');
       if (stickEl) stickEl.style.top = `${topInset}px`;
-      digRenderer.render(ctx, viewW, viewH, state, particles, simTime, { top: topInset, bottom: bottomInset });
-    } else if (style === 'drift') {
-      const stickEl = document.getElementById('stick-zone');
-      if (stickEl) stickEl.style.top = '72px';
-      driftRenderer.render(ctx, viewW, viewH, state, particles, simTime);
+      if (style === 'dig') {
+        digRenderer.render(ctx, viewW, viewH, state, particles, simTime, { top: topInset, bottom: bottomInset });
+      } else {
+        driftRenderer.render(ctx, viewW, viewH, state, particles, simTime, { top: topInset, bottom: bottomInset });
+      }
     } else {
       const stickEl = document.getElementById('stick-zone');
       if (stickEl) stickEl.style.top = '72px';

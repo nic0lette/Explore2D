@@ -61,7 +61,7 @@ export const RECIPES = [
     id: 'cloak',
     kind: 'gear',
     name: 'Traveler Cloak',
-    desc: 'Cuts cold drain by 60% at night and in high vaults.',
+    desc: 'Cuts cold drain by 60% and slows cave fall speed with sharper air carving.',
     cost: { [RESOURCE.FIBER]: 5, [RESOURCE.MOSS]: 3, [RESOURCE.AMBER_SHARD]: 2 },
     repeatable: false,
     icon: 'cloak'
@@ -70,7 +70,7 @@ export const RECIPES = [
     id: 'wall_gloves',
     kind: 'gear',
     name: 'Wall-Grip Gloves',
-    desc: 'Wall-slide & wall-jump in dungeons; climb highland ledges.',
+    desc: 'Wall-jump & climb ledges; slows wall slides with crisp kick-offs in Drift.',
     cost: { [RESOURCE.FIBER]: 4, [RESOURCE.STONE]: 3, [RESOURCE.ECHO_CRYSTAL]: 2 },
     repeatable: false,
     icon: 'gloves'
@@ -79,7 +79,7 @@ export const RECIPES = [
     id: 'spring_boots',
     kind: 'gear',
     name: 'Spring Boots',
-    desc: 'Mid-air double jump, stronger bounces, brisker footing.',
+    desc: 'Double jump, brisker footing, and higher spore-pad bounces in caves.',
     cost: { [RESOURCE.STONE]: 4, [RESOURCE.FIBER]: 3, [RESOURCE.GALE_FEATHER]: 2 },
     repeatable: false,
     icon: 'boots'
@@ -88,7 +88,7 @@ export const RECIPES = [
     id: 'glider',
     kind: 'gear',
     name: 'Leaf Glider',
-    desc: 'Hold Jump to glide, ride updrafts, and cross wind chasms.',
+    desc: 'Full canopy control: slow-fall, ride updrafts, and climb freely in Drift.',
     cost: { [RESOURCE.WOOD]: 5, [RESOURCE.FIBER]: 4, [RESOURCE.GALE_FEATHER]: 3 },
     repeatable: false,
     icon: 'glider'

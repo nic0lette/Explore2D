@@ -195,6 +195,41 @@ button {
   font-weight: 700;
 }
 
+#hud.in-cave {
+  flex-wrap: wrap;
+  row-gap: 6px;
+  padding-top: calc(8px + env(safe-area-inset-top));
+}
+
+#hud.in-cave .status-card {
+  padding: 6px 9px;
+  min-width: 136px;
+}
+
+#hud.in-cave .status-row {
+  margin-bottom: 4px;
+}
+
+#hud.in-cave .dungeon-banner {
+  flex: 1 0 100%;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 11px;
+  border-radius: 10px;
+}
+
+#hud.in-cave #dungeon-title {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+#hud.in-cave .dungeon-hint {
+  font-size: 11px;
+  text-align: right;
+}
+
 .hud-buttons {
   display: flex;
   gap: 6px;
@@ -340,7 +375,7 @@ button {
 #action-cluster {
   position: fixed;
   right: calc(16px + env(safe-area-inset-right));
-  bottom: calc(54px + env(safe-area-inset-bottom));
+  bottom: calc(56px + env(safe-area-inset-bottom));
   display: flex;
   align-items: flex-end;
   gap: 12px;

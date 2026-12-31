@@ -20,51 +20,73 @@ export function createDriftRenderer() {
   let camY = 120;
   let lastCaveId = null;
 
-  function render(ctx, width, height, state, particles, t) {
+  function render(ctx, width, height, state, particles, t, insets = {}) {
     const cave = state.activeDungeon;
     if (!cave || cave.style !== 'drift') return;
     const p = cave.player;
     const pal = DRIFT_PALETTE[cave.tier] || DRIFT_PALETTE[1];
     const lantern = Boolean(state.gear.lantern);
 
+    // Dedicated framed window between top HUD and bottom inventory strip
+    const topPad = Math.max(0, Math.round(insets.top ?? 0));
+    const botPad = Math.max(0, Math.round(insets.bottom ?? 0));
+    const playH = Math.max(160, height - topPad - botPad);
+    const playCenterY = topPad + playH / 2;
+
     // Fit full cavern width gracefully on portrait phones
     const scale = Math.max(0.62, Math.min(1.05, width / cave.width));
     const viewW = width / scale;
-    const viewH = height / scale;
+    const viewH = playH / scale;
+
+    const lookAhead = Math.max(0, Math.min(95, p.vy * 0.32));
+    const targetCamY = p.y + lookAhead;
 
     if (lastCaveId !== cave.id) {
       camX = p.x;
-      camY = p.y;
+      camY = targetCamY;
       lastCaveId = cave.id;
     } else {
       camX += (p.x - camX) * 0.1;
-      camY += (p.y - camY) * 0.09;
+      camY += (targetCamY - camY) * 0.09;
     }
 
     const drawCamX = cave.width <= viewW ? cave.width / 2 : Math.max(viewW / 2, Math.min(cave.width - viewW / 2, camX));
     const drawCamY = cave.height <= viewH ? cave.height / 2 : Math.max(viewH / 2, Math.min(cave.height - viewH / 2, camY));
 
+    const offX = Math.round(width / 2 - drawCamX * scale);
+    const offY = Math.round(playCenterY - drawCamY * scale);
+
+    // Clean deep frame behind top/bottom UI bands
+    ctx.fillStyle = '#151916';
+    ctx.fillRect(0, 0, width, height);
+
+    // Clip cavern cleanly inside its dedicated window
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, topPad, width, playH);
+    ctx.clip();
+
     // 1. Atmospheric gradient backdrop
-    const bg = ctx.createLinearGradient(0, 0, 0, height);
+    const bg = ctx.createLinearGradient(0, topPad, 0, topPad + playH);
     bg.addColorStop(0, pal.top);
     bg.addColorStop(0.55, pal.mid);
     bg.addColorStop(1, pal.bot);
     ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, width, height);
+    ctx.fillRect(0, topPad, width, playH);
 
     // Floating background motes (parallax)
     ctx.fillStyle = 'rgba(255, 245, 210, 0.16)';
     for (let i = 0; i < 18; i++) {
       const mx = ((i * 97 + Math.sin(t * 0.3 + i) * 28) % width + width) % width;
-      const my = ((i * 131 - drawCamY * 0.25 + t * 8) % height + height) % height;
+      const my = topPad + (((i * 131 - drawCamY * 0.25 + t * 8) % playH) + playH) % playH;
       ctx.beginPath();
       ctx.arc(mx, my, 1.5 + (i % 3), 0, Math.PI * 2);
       ctx.fill();
     }
 
     ctx.save();
+    ctx.translate(offX, offY);
     ctx.scale(scale, scale);
-    ctx.translate(Math.round(viewW / 2 - drawCamX), Math.round(viewH / 2 - drawCamY));
 
     // Soft glowing cavern walls
     ctx.fillStyle = pal.wall;
@@ -188,7 +210,21 @@ export function createDriftRenderer() {
       ctx.fill();
     }
 
-    // 7. Entry portal & Relic Sanctum portal
+    // 7. Entry daylight shaft (no top exit portal) & bottom Relic Sanctum portal
+    const shaftGrad = ctx.createLinearGradient(0, 52, 0, 215);
+    shaftGrad.addColorStop(0, 'rgba(255, 240, 195, 0.28)');
+    shaftGrad.addColorStop(1, 'rgba(255, 240, 195, 0)');
+    ctx.fillStyle = shaftGrad;
+    ctx.beginPath();
+    ctx.moveTo(cave.spawn.x - 42, 52);
+    ctx.lineTo(cave.spawn.x + 42, 52);
+    ctx.lineTo(cave.spawn.x + 86, 215);
+    ctx.lineTo(cave.spawn.x - 86, 215);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 244, 212, 0.55)';
+    ctx.fillRect(cave.spawn.x - 36, 48, 72, 6);
+
     const drawPortal = (x, y, rad = 26) => {
       const pulse = 0.88 + 0.12 * Math.sin(t * 3.5);
       ctx.fillStyle = 'rgba(255, 222, 130, 0.22)';
@@ -205,7 +241,6 @@ export function createDriftRenderer() {
       ctx.arc(x, y, rad * 0.55, 0, Math.PI * 2);
       ctx.fill();
     };
-    drawPortal(cave.portalPos.x, cave.portalPos.y, 24);
     if (cave.relicCollected) {
       drawPortal(cave.relicPos.x, cave.relicPos.y, 28);
     } else {
@@ -245,26 +280,39 @@ export function createDriftRenderer() {
     }
 
     // 9. Floating lantern-explorer
-    const halo = ctx.createRadialGradient(p.x, p.y, 6, p.x, p.y, lantern ? 105 : 70);
+    const halo = ctx.createRadialGradient(p.x, p.y, 6, p.x, p.y, lantern ? 115 : 72);
     halo.addColorStop(0, lantern ? 'rgba(110, 242, 224, 0.34)' : 'rgba(255, 218, 128, 0.32)');
     halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = halo;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, lantern ? 105 : 70, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, lantern ? 115 : 72, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.rotate(Math.max(-0.28, Math.min(0.28, p.vx * 0.0014)));
-    // Soft glider canopy
-    ctx.fillStyle = state.gear.glider ? '#9fe084' : '#f2c97d';
-    ctx.strokeStyle = '#314231';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(0, -14, 20, 7, 0, Math.PI, 0, false);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    if (state.gear.glider) {
+      // Leaf Glider canopy (visible only once crafted)
+      ctx.fillStyle = '#9fe084';
+      ctx.strokeStyle = '#314231';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, -14, 21, 7.5, 0, Math.PI, 0, false);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // Fluttering scarf / cloak tail reacting to fall speed
+      const lift = Math.max(-4, Math.min(18, p.vy * 0.065));
+      const wave = Math.sin(t * 10 + p.y * 0.05) * 3.5;
+      ctx.fillStyle = state.gear.cloak ? '#4ca896' : '#f2c97d';
+      ctx.beginPath();
+      ctx.moveTo(-4, -9);
+      ctx.quadraticCurveTo(-8 + wave, -16 - lift * 0.55, -2 + wave * 0.8, -20 - lift);
+      ctx.quadraticCurveTo(4 + wave * 0.6, -15 - lift * 0.5, 4, -9);
+      ctx.closePath();
+      ctx.fill();
+    }
     // Explorer cloak body
     ctx.fillStyle = state.gear.cloak ? '#3d8073' : '#f2ede1';
     ctx.beginPath();
@@ -287,9 +335,9 @@ export function createDriftRenderer() {
     ctx.restore();
 
     particles.render(ctx);
-    ctx.restore();
+    ctx.restore(); // exit world transform
 
-    // 10. Atmospheric mist bands with smooth integer lightCanvas cutouts
+    // 10. Feathered atmospheric mist bands with smooth integer lightCanvas cutouts (clipped to window)
     if (cave.darkBands.length > 0 && lightCanvas && lightCtx) {
       const lw = Math.max(1, Math.round(width));
       const lh = Math.max(1, Math.round(height));
@@ -300,19 +348,28 @@ export function createDriftRenderer() {
       lightCtx.globalCompositeOperation = 'source-over';
       lightCtx.clearRect(0, 0, lw, lh);
 
-      const shHalfW = width / 2;
-      const shHalfH = height / 2;
+      const mistAlpha = lantern ? 0.42 : 0.66;
+      const mistRgb = lantern ? '10, 18, 22' : '8, 14, 18';
       for (const db of cave.darkBands) {
-        const sy0 = (db.y0 - drawCamY) * scale + shHalfH;
-        const sh = (db.y1 - db.y0) * scale;
-        lightCtx.fillStyle = lantern ? 'rgba(10, 18, 22, 0.44)' : 'rgba(8, 14, 18, 0.68)';
-        lightCtx.fillRect(0, sy0, lw, sh);
+        const sy0 = db.y0 * scale + offY;
+        const sy1 = db.y1 * scale + offY;
+        const feather = Math.max(54, (sy1 - sy0) * 0.28);
+        const top = sy0 - feather;
+        const bot = sy1 + feather;
+        const span = Math.max(1, bot - top);
+        const grad = lightCtx.createLinearGradient(0, top, 0, bot);
+        grad.addColorStop(0, `rgba(${mistRgb}, 0)`);
+        grad.addColorStop(Math.min(0.45, feather / span), `rgba(${mistRgb}, ${mistAlpha})`);
+        grad.addColorStop(Math.max(0.55, 1 - feather / span), `rgba(${mistRgb}, ${mistAlpha})`);
+        grad.addColorStop(1, `rgba(${mistRgb}, 0)`);
+        lightCtx.fillStyle = grad;
+        lightCtx.fillRect(0, top, lw, span);
       }
 
       lightCtx.globalCompositeOperation = 'destination-out';
       const punch = (wx, wy, rad) => {
-        const sx = (wx - drawCamX) * scale + shHalfW;
-        const sy = (wy - drawCamY) * scale + shHalfH;
+        const sx = wx * scale + offX;
+        const sy = wy * scale + offY;
         const sr = rad * scale;
         if (sx < -sr || sy < -sr || sx > lw + sr || sy > lh + sr) return;
         const g = lightCtx.createRadialGradient(sx, sy, sr * 0.16, sx, sy, sr);
@@ -324,7 +381,7 @@ export function createDriftRenderer() {
         lightCtx.fill();
       };
 
-      punch(p.x, p.y, lantern ? 225 : 135);
+      punch(p.x, p.y + (lantern ? 42 : 22), lantern ? 265 : 140);
       for (const ch of cave.chimes) {
         if (!ch.collected) punch(ch.x, ch.y, 44);
       }
@@ -333,6 +390,45 @@ export function createDriftRenderer() {
       }
       lightCtx.globalCompositeOperation = 'source-over';
       ctx.drawImage(lightCanvas, 0, 0, width, height);
+    }
+
+    ctx.restore(); // exit framed window clip
+
+    // Subtle hairline borders separating the top/bottom UI bands from the cavern
+    ctx.fillStyle = 'rgba(242, 232, 206, 0.14)';
+    if (topPad > 0) ctx.fillRect(0, topPad, width, 1);
+    if (botPad > 0) ctx.fillRect(0, height - botPad - 1, width, 1);
+
+    // Centered directional pill inside the framed window pointing down toward Bell / Relic / Exit
+    const closedGate = cave.gates.find((g) => !g.open);
+    let labelTarget = cave.relicPos;
+    let labelPrefix = cave.relicCollected ? 'Exit' : 'Relic';
+    let labelColor = cave.relicCollected ? '#ffdf85' : pal.accent;
+    if (closedGate && !cave.relicCollected && p.y < closedGate.y) {
+      labelTarget = { x: closedGate.bellX, y: closedGate.bellY };
+      labelPrefix = 'Bell';
+      labelColor = '#f5ba52';
+    }
+    const dx = labelTarget.x - p.x;
+    const dy = labelTarget.y - p.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 160) {
+      const bx = width / 2;
+      const by = dy >= 0 ? topPad + playH - 20 : topPad + 20;
+      ctx.fillStyle = 'rgba(24, 30, 26, 0.85)';
+      ctx.strokeStyle = 'rgba(242, 232, 206, 0.2)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(bx - 42, by - 12, 84, 24, 99);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = labelColor;
+      ctx.font = '800 11px "Nunito", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const arrow = dy >= 0 ? '↓' : '↑';
+      const stepsAway = Math.max(1, Math.round(dist / 40));
+      ctx.fillText(`${arrow} ${labelPrefix} ${stepsAway}`, bx, by);
     }
   }
 
