@@ -64,15 +64,13 @@ export function generateDigCave(worldSeed, entranceId, tier = 1) {
     }
   }
 
-  // Carve cozy entry vestibule at the top with return portal
+  // Carve cozy entry vestibule at the top (drop-in opening — exit is at the bottom!)
   const spawnX = Math.floor(width / 2);
   const spawnY = 2;
   for (let x = spawnX - 2; x <= spawnX + 2; x++) {
     tiles[1 * width + x] = DIG.AIR;
     tiles[2 * width + x] = DIG.AIR;
   }
-  const portalPos = { tx: spawnX, ty: 2 };
-  tiles[portalPos.ty * width + portalPos.tx] = DIG.PORTAL;
 
   // Carve 2–4 small glowing secret air pockets along the descent (rewarding discovery!)
   const pocketCount = 2 + tier;
@@ -101,12 +99,6 @@ export function generateDigCave(worldSeed, entranceId, tier = 1) {
     }
   }
 
-  // Guarantee a soft bounce spring slightly below the entry so climbing back up is effortless too
-  if (height > 9) {
-    tiles[5 * width + Math.max(2, spawnX - 2)] = DIG.BOUNCE;
-    tiles[4 * width + Math.max(2, spawnX - 2)] = DIG.AIR;
-  }
-
   // Carve the luminous Relic Vault sanctum near the bottom
   const vaultY = height - 4;
   const vaultX = randInt(rng, 3, width - 4);
@@ -127,6 +119,7 @@ export function generateDigCave(worldSeed, entranceId, tier = 1) {
     }
   }
   const relicPos = { tx: vaultX, ty: vaultY + 1 };
+  const exitPos = { tx: vaultX, ty: vaultY + 1 };
   tiles[relicPos.ty * width + relicPos.tx] = DIG.RELIC;
   // Flanking shimmer/crystal treasure motes
   if (vaultX - 2 > 0) tiles[(vaultY + 1) * width + (vaultX - 2)] = DIG.CRYSTAL;
@@ -147,7 +140,7 @@ export function generateDigCave(worldSeed, entranceId, tier = 1) {
     tiles,
     revealed,
     dug,
-    portalPos,
+    portalPos: exitPos,
     relicPos,
     relicCollected: false,
     spawn: { tx: spawnX, ty: spawnY },
@@ -162,7 +155,7 @@ export function generateDigCave(worldSeed, entranceId, tier = 1) {
       targetQueue: [],
       stepCooldown: 0,
       fallTimer: 0,
-      nearPortal: true,
+      nearPortal: false,
       digCount: 0,
       bounceSquash: 0
     }
@@ -290,7 +283,7 @@ function tryStepInto(state, nx, ny, events) {
     events.push({ type: 'bounce', x: (p.tx + 0.5) * DIG_TILE, y: (ny + 0.5) * DIG_TILE });
   } else if (tile === DIG.RELIC && !cave.relicCollected) {
     cave.relicCollected = true;
-    cave.tiles[idx] = DIG.AIR;
+    cave.tiles[idx] = DIG.PORTAL;
     state.inventory[cave.reward] = (state.inventory[cave.reward] || 0) + cave.rewardCount;
     if (cave.reward === RESOURCE.SUNSTONE) {
       state.hasSunstone = true;
@@ -329,7 +322,7 @@ export function stepDigCave(state, dt, input, events) {
   if (p.bounceSquash > 0) p.bounceSquash = Math.max(0, p.bounceSquash - dt * 3.5);
   if (p.stepCooldown > 0) p.stepCooldown = Math.max(0, p.stepCooldown - dt);
 
-  p.nearPortal = Math.hypot(p.tx - cave.portalPos.tx, p.ty - cave.portalPos.ty) <= 1.1;
+  p.nearPortal = cave.relicCollected && Math.hypot(p.tx - cave.portalPos.tx, p.ty - cave.portalPos.ty) <= 1.25;
 
   // Process directional input (drag or keyboard) or queued tap-target
   if (p.stepCooldown <= 0) {

@@ -498,9 +498,9 @@ function syncHud(force = false) {
     dungeonBanner.classList.remove('hidden');
     dungeonTitle.textContent = dg ? `${dg.name}` : 'Vault';
     if (dg?.relicCollected) {
-      dungeonHint.textContent = 'Relic claimed — return to Portal';
+      dungeonHint.textContent = style === 'dig' ? 'Portal open at bottom Vault!' : 'Relic claimed — return to Portal';
     } else if (style === 'dig') {
-      dungeonHint.textContent = state.gear.lantern ? 'Tap blocks to dig & descend' : 'Tap blocks to dig (Lantern reveals veins)';
+      dungeonHint.textContent = state.gear.lantern ? 'Tap to dig down · Exit at bottom' : 'Tap to dig down · Lantern shows veins';
     } else if (style === 'drift') {
       dungeonHint.textContent = 'Drag anywhere to glide & ring the bell';
     } else if (dg?.darkZones?.length > 0 && !state.gear.lantern) {
@@ -889,14 +889,26 @@ function frame(nowMs) {
   ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
 
   if (isTitle || state.scene === 'overworld') {
+    const stickEl = document.getElementById('stick-zone');
+    if (stickEl) stickEl.style.top = '72px';
     owRenderer.render(ctx, viewW, viewH, state, particles, simTime, isTitle);
   } else {
     const style = state.activeDungeon?.style || 'platformer';
     if (style === 'dig') {
-      digRenderer.render(ctx, viewW, viewH, state, particles, simTime);
+      const hudRect = hud.getBoundingClientRect();
+      const invRect = invStrip.getBoundingClientRect();
+      const topInset = Math.ceil((hudRect.height > 0 ? hudRect.bottom : 112) + 8);
+      const bottomInset = Math.ceil((invRect.height > 0 ? Math.max(0, viewH - invRect.top) : 48) + 8);
+      const stickEl = document.getElementById('stick-zone');
+      if (stickEl) stickEl.style.top = `${topInset}px`;
+      digRenderer.render(ctx, viewW, viewH, state, particles, simTime, { top: topInset, bottom: bottomInset });
     } else if (style === 'drift') {
+      const stickEl = document.getElementById('stick-zone');
+      if (stickEl) stickEl.style.top = '72px';
       driftRenderer.render(ctx, viewW, viewH, state, particles, simTime);
     } else {
+      const stickEl = document.getElementById('stick-zone');
+      if (stickEl) stickEl.style.top = '72px';
       dgRenderer.render(ctx, viewW, viewH, state, particles, simTime);
     }
   }

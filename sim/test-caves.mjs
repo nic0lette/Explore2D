@@ -39,6 +39,29 @@ test('Tap-to-Dig queues tap target, digs solid tiles, and yields resources', () 
   assert.ok(cave.player.digCount > 0, 'Expected at least 1 block dug');
 });
 
+test('Tap-to-Dig exit portal lives only at the bottom vault and blooms on relic claim', () => {
+  const state = createGameState({ seed: 'dig-exit-test', caveStyle: 'dig' });
+  const ent = state.world.entrances.find((e) => e.tier === 1);
+  enterDungeonInstant(state, ent, []);
+  const cave = state.activeDungeon;
+  assert.notEqual(cave.tiles[cave.spawn.ty * cave.width + cave.spawn.tx], DIG.PORTAL, 'Top entry must not have an exit portal');
+  assert.equal(cave.portalPos.tx, cave.relicPos.tx, 'Exit portal X should match bottom vault');
+  assert.equal(cave.portalPos.ty, cave.relicPos.ty, 'Exit portal Y should match bottom vault');
+  assert.equal(cave.player.nearPortal, false, 'Player should not start near exit portal');
+
+  // Position player directly above relic and step down onto it
+  cave.player.tx = cave.relicPos.tx;
+  cave.player.ty = cave.relicPos.ty - 1;
+  cave.tiles[cave.player.ty * cave.width + cave.player.tx] = DIG.AIR;
+  const events = [];
+  for (let i = 0; i < 40; i++) {
+    stepDigCave(state, 1 / 60, { moveY: 1 }, events);
+  }
+  assert.equal(cave.relicCollected, true, 'Expected relic to be claimed');
+  assert.equal(cave.tiles[cave.relicPos.ty * cave.width + cave.relicPos.tx], DIG.PORTAL, 'Expected DIG.PORTAL at bottom vault');
+  assert.equal(cave.player.nearPortal, true, 'Expected nearPortal true after claiming relic');
+});
+
 test('Lantern Drift generates valid winding caverns across 50 seeds & all 4 tiers', () => {
   for (let s = 1; s <= 50; s++) {
     for (let tier = 1; tier <= 4; tier++) {

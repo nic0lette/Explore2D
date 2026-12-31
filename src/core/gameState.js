@@ -120,6 +120,9 @@ export function enterDungeonInstant(state, entrance, events = []) {
   }
   if (state.clearedDungeons.has(entrance.id)) {
     dg.relicCollected = true;
+    if (dg.style === 'dig' && dg.relicPos) {
+      dg.tiles[dg.relicPos.ty * dg.width + dg.relicPos.tx] = 7; // DIG.PORTAL
+    }
   }
   state.activeDungeon = dg;
   state.activeEntrance = entrance;

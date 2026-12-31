@@ -19,17 +19,23 @@ export function createDigRenderer() {
   let camY = 120;
   let lastCaveId = null;
 
-  function render(ctx, width, height, state, particles, t) {
+  function render(ctx, width, height, state, particles, t, insets = {}) {
     const cave = state.activeDungeon;
     if (!cave || cave.style !== 'dig') return;
     const p = cave.player;
     const pal = DIG_PALETTE[cave.tier] || DIG_PALETTE[1];
 
+    // Dedicated framed window between the top HUD and bottom inventory strip
+    const topPad = Math.max(0, Math.round(insets.top ?? 0));
+    const botPad = Math.max(0, Math.round(insets.bottom ?? 0));
+    const playH = Math.max(160, height - topPad - botPad);
+    const playCenterY = topPad + playH / 2;
+
     // Fit full cave width comfortably across narrow portrait phones (and cap zoom on desktop)
     const worldPxW = cave.width * DIG_TILE;
     const worldPxH = cave.height * DIG_TILE;
-    const scale = Math.max(0.68, Math.min(1.08, (width - 16) / worldPxW));
-    const viewH = height / scale;
+    const scale = Math.max(0.64, Math.min(1.04, (width - 16) / worldPxW));
+    const viewH = playH / scale;
 
     const targetCamY = p.visY;
     if (lastCaveId !== cave.id) {
@@ -42,34 +48,33 @@ export function createDigRenderer() {
     const clampedCamY =
       worldPxH <= viewH
         ? worldPxH / 2
-        : Math.max(viewH / 2 - 18, Math.min(worldPxH - viewH / 2 + 24, camY));
+        : Math.max(viewH / 2 - 10, Math.min(worldPxH - viewH / 2 + 12, camY));
 
     const offX = Math.round((width - worldPxW * scale) / 2);
-    const offY = Math.round(height / 2 - clampedCamY * scale);
+    const offY = Math.round(playCenterY - clampedCamY * scale);
     lastView = { scale, offX, offY, camY: clampedCamY, width, height };
 
-    // Backdrop
-    const bg = ctx.createLinearGradient(0, 0, 0, height);
+    // Clean deep frame behind top/bottom UI bands
+    ctx.fillStyle = '#151916';
+    ctx.fillRect(0, 0, width, height);
+
+    // Clip cave cleanly inside its dedicated scrolling window
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, topPad, width, playH);
+    ctx.clip();
+
+    // Cave backdrop inside framed window
+    const bg = ctx.createLinearGradient(0, topPad, 0, topPad + playH);
     bg.addColorStop(0, pal.sky);
     bg.addColorStop(0.28, pal.bg);
     bg.addColorStop(1, '#141714');
     ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, width, height);
+    ctx.fillRect(0, topPad, width, playH);
 
     ctx.save();
     ctx.translate(offX, offY);
     ctx.scale(scale, scale);
-
-    // Subtle return rope running from top entry portal
-    const rx = (cave.portalPos.tx + 0.5) * DIG_TILE;
-    ctx.strokeStyle = 'rgba(225, 198, 146, 0.25)';
-    ctx.lineWidth = 3;
-    ctx.setLineDash([6, 6]);
-    ctx.beginPath();
-    ctx.moveTo(rx, 0);
-    ctx.lineTo(rx, (cave.portalPos.ty + 1) * DIG_TILE);
-    ctx.stroke();
-    ctx.setLineDash([]);
 
     const minTy = Math.max(0, Math.floor((clampedCamY - viewH / 2) / DIG_TILE) - 1);
     const maxTy = Math.min(cave.height - 1, Math.ceil((clampedCamY + viewH / 2) / DIG_TILE) + 1);
@@ -288,25 +293,34 @@ export function createDigRenderer() {
 
     particles.render(ctx);
     ctx.restore();
+    ctx.restore(); // exit framed window clip
 
-    // Subtle directional pip at bottom edge showing depth toward Relic (or top toward Portal)
-    const targetPos = cave.relicCollected ? cave.portalPos : cave.relicPos;
+    // Subtle hairline borders separating the top/bottom UI bands from the cave
+    ctx.fillStyle = 'rgba(242, 232, 206, 0.14)';
+    if (topPad > 0) ctx.fillRect(0, topPad, width, 1);
+    if (botPad > 0) ctx.fillRect(0, height - botPad - 1, width, 1);
+
+    // Subtle centered directional pip inside the framed window (always pointing down to Relic/Exit)
+    const targetPos = cave.portalPos;
     const dx = (targetPos.tx + 0.5) * DIG_TILE - p.visX;
     const dy = (targetPos.ty + 0.5) * DIG_TILE - p.visY;
-    if (Math.hypot(dx, dy) > 180) {
-      const ang = Math.atan2(dy, dx);
-      const bx = width / 2 + Math.cos(ang) * 44;
-      const by = dy > 0 ? Math.min(height - 76, height - 80) : Math.max(115, 120);
-      ctx.fillStyle = 'rgba(24, 30, 26, 0.72)';
+    if (Math.hypot(dx, dy) > 150) {
+      const bx = width / 2;
+      const by = dy >= 0 ? topPad + playH - 20 : topPad + 20;
+      ctx.fillStyle = 'rgba(24, 30, 26, 0.85)';
+      ctx.strokeStyle = 'rgba(242, 232, 206, 0.2)';
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.roundRect(bx - 34, by - 12, 68, 24, 99);
+      ctx.roundRect(bx - 40, by - 12, 80, 24, 99);
       ctx.fill();
+      ctx.stroke();
       ctx.fillStyle = cave.relicCollected ? '#ffdf85' : pal.accent;
       ctx.font = '800 11px "Nunito", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const tilesAway = Math.round(Math.hypot(dx, dy) / DIG_TILE);
-      ctx.fillText(cave.relicCollected ? `↑ Exit ${tilesAway}` : `↓ Relic ${tilesAway}`, bx, by);
+      const arrow = dy >= 0 ? '↓' : '↑';
+      ctx.fillText(cave.relicCollected ? `${arrow} Exit ${tilesAway}` : `${arrow} Relic ${tilesAway}`, bx, by);
     }
   }
 
