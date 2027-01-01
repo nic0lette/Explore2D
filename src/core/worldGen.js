@@ -33,7 +33,19 @@ export function inBounds(tx, ty, size = WORLD_SIZE) {
 
 export function isPassableOverworld(biome, hasBridge, gear = {}) {
   if (hasBridge) return true;
-  if (biome === BIOME.MEADOW || biome === BIOME.GROVE || biome === BIOME.HIGHLANDS || biome === BIOME.DRIFT_ISLES) {
+  if (
+    biome === BIOME.MEADOW ||
+    biome === BIOME.GROVE ||
+    biome === BIOME.HIGHLANDS ||
+    biome === BIOME.DRIFT_ISLES ||
+    biome === BIOME.DUNES ||
+    biome === BIOME.CANYON ||
+    biome === BIOME.OASIS ||
+    biome === BIOME.TUNDRA ||
+    biome === BIOME.TAIGA ||
+    biome === BIOME.MIST_BOG ||
+    biome === BIOME.HOT_SPRING
+  ) {
     return true;
   }
   if (biome === BIOME.CLIFF_LEDGE) {
@@ -45,7 +57,7 @@ export function isPassableOverworld(biome, hasBridge, gear = {}) {
   return false;
 }
 
-function bfsReachable(tiles, bridgeSet, startX, startY, gear, size = WORLD_SIZE, scratch = null) {
+export function bfsReachable(tiles, bridgeSet, startX, startY, gear, size = WORLD_SIZE, scratch = null) {
   const total = size * size;
   const visited = scratch?.visited || new Uint8Array(total);
   if (scratch?.visited) visited.fill(0);
@@ -81,7 +93,7 @@ function bfsReachable(tiles, bridgeSet, startX, startY, gear, size = WORLD_SIZE,
   return visited;
 }
 
-function carvePath(tiles, x0, y0, x1, y1, replacementForBlock, rng, width = 1, size = WORLD_SIZE, spawnTx = size >> 1, spawnTy = size >> 1) {
+export function carvePath(tiles, x0, y0, x1, y1, replacementForBlock, rng, width = 1, size = WORLD_SIZE, spawnTx = size >> 1, spawnTy = size >> 1) {
   const scale = size / WORLD_SIZE;
   const meadowR = 19 * scale;
   const groveR = 31 * scale;
@@ -775,6 +787,10 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
     seed,
     seedNum,
     size,
+    islandId: 'hearth_isle',
+    islandName: 'Hearth Isle',
+    climate: 'temperate',
+    portals: [],
     tiles,
     tileVar,
     discovered,
@@ -820,6 +836,11 @@ export function getWorldReachabilityReport(world) {
     return { id: sh.id, tier: sh.tier, reachable: allStonesReachable };
   });
 
+  const portalChecks = (world.portals || []).map((p) => {
+    const idx = tileIndex(p.tx, p.ty, size);
+    return { id: p.id, targetIslandId: p.targetIslandId, reachable: Boolean(reach0[idx]) };
+  });
+
   const starterCounts = { wood: 0, stone: 0, berry: 0, fiber: 0, moss: 0 };
   for (const n of world.nodes) {
     if (Math.hypot(n.tx - world.spawn.tx, n.ty - world.spawn.ty) <= 14) {
@@ -830,8 +851,10 @@ export function getWorldReachabilityReport(world) {
   return {
     allEntrancesReachable: entranceChecks.every((c) => c.reachable),
     allShrinesReachable: shrineChecks.every((c) => c.reachable),
+    allPortalsReachable: portalChecks.every((c) => c.reachable),
     entranceChecks,
     shrineChecks,
+    portalChecks,
     starterCounts
   };
 }

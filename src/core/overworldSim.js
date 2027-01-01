@@ -18,7 +18,8 @@ import {
   HEARTH_TIERS,
   WEATHER_TYPES
 } from './constants.js';
-import { getNextHearthUpgrade } from './recipes.js';
+import { getNextHearthUpgrade, canAfford } from './recipes.js';
+import { ISLAND_DEFS } from './islands.js';
 import { tileIndex, inBounds, isPassableOverworld } from './worldGen.js';
 import { hashSeed, mulberry32 } from './prng.js';
 
@@ -253,6 +254,40 @@ export function findNearestInteractable(state) {
   if (bestEnt && (!bestNode || bestEntDist <= bestNodeDist + 4)) return bestEnt;
   if (bestNode) return bestNode;
 
+  // 3b. Ancient Portals (repair dormant portal or travel through active portal)
+  if (world.portals) {
+    let bestPortal = null;
+    let bestPortalDist = 46;
+    for (const pt of world.portals) {
+      const px0 = (pt.tx + 0.5) * OW_TILE;
+      const py0 = (pt.ty + 0.5) * OW_TILE;
+      const d = Math.hypot(px - px0, py - py0);
+      if (d < bestPortalDist) {
+        bestPortalDist = d;
+        const targetDef = ISLAND_DEFS[pt.targetIslandId];
+        bestPortal = pt.repaired
+          ? {
+              kind: 'portal_travel',
+              label: `To ${targetDef?.shortName || 'Island'}`,
+              target: pt,
+              x: px0,
+              y: py0,
+              dist: d
+            }
+          : {
+              kind: 'portal_repair',
+              label: 'Repair Portal',
+              target: pt,
+              x: px0,
+              y: py0,
+              dist: d,
+              affordable: canAfford(state.inventory, pt.cost)
+            };
+      }
+    }
+    if (bestPortal) return bestPortal;
+  }
+
   // 4. Waystones & Hearth/Campfires
   const waystoneCount = world.structures.filter((s) => s.type === STRUCTURE.WAYSTONE).length;
   for (const st of world.structures) {
@@ -322,11 +357,22 @@ export function getPlacementTile(state, structureType) {
       }
     }
   } else {
-    const isLand = biome === BIOME.MEADOW || biome === BIOME.GROVE || biome === BIOME.HIGHLANDS || biome === BIOME.DRIFT_ISLES;
+    const isLand =
+      biome === BIOME.MEADOW ||
+      biome === BIOME.GROVE ||
+      biome === BIOME.HIGHLANDS ||
+      biome === BIOME.DRIFT_ISLES ||
+      biome === BIOME.DUNES ||
+      biome === BIOME.CANYON ||
+      biome === BIOME.OASIS ||
+      biome === BIOME.TUNDRA ||
+      biome === BIOME.TAIGA ||
+      biome === BIOME.MIST_BOG;
     const hasStruct = world.structures.some((s) => s.tx === tx && s.ty === ty);
     const hasEnt = world.entrances.some((e) => Math.abs(e.tx - tx) <= 1 && Math.abs(e.ty - ty) <= 1);
+    const hasPortal = (world.portals || []).some((p) => Math.abs(p.tx - tx) <= 1 && Math.abs(p.ty - ty) <= 1);
     const hasNode = world.nodeAt.get(idx) && !world.nodeAt.get(idx).depleted;
-    valid = isLand && !hasStruct && !hasEnt && !hasNode;
+    valid = isLand && !hasStruct && !hasEnt && !hasPortal && !hasNode;
   }
 
   return { tx, ty, valid, biome };
@@ -647,6 +693,9 @@ export function stepOverworld(state, dt, input = {}, events = []) {
     if (gear.spring_boots) speed *= OW_PLAYER.BOOT_SPEED_MULT;
     if (gliding) speed *= OW_PLAYER.GLIDE_SPEED_MULT;
     if (climbing) speed *= 0.85;
+    if (curBiome === BIOME.MIST_BOG && player.dashTimer <= 0 && state.buffs.tailwind <= 0) {
+      speed *= SURVIVAL.BOG_SPEED_MULT;
+    }
     if (player.forageStreak > 0) speed *= 1 + Math.min(0.21, player.forageStreak * 0.07);
     if (state.buffs.tailwind > 0) speed *= OW_PLAYER.TAILWIND_SPEED_MULT;
     if (state.buffs.flowElixir > 0) speed *= 1.15;
@@ -792,6 +841,13 @@ export function stepOverworld(state, dt, input = {}, events = []) {
             if (d < bestD && d > 80) { bestD = d; best = { x: (sh.tx + 0.5) * OW_TILE, y: (sh.ty + 0.5) * OW_TILE }; }
           }
         }
+        if (world.portals) {
+          for (const pt of world.portals) {
+            if (pt.repaired) continue;
+            const d = Math.hypot((pt.tx + 0.5) * OW_TILE - ws.x, (pt.ty + 0.5) * OW_TILE - ws.y);
+            if (d < bestD && d > 80) { bestD = d; best = { x: (pt.tx + 0.5) * OW_TILE, y: (pt.ty + 0.5) * OW_TILE }; }
+          }
+        }
         if (best) {
           const dx = best.x - ws.x;
           const dy = best.y - ws.y;
@@ -874,8 +930,29 @@ export function stepOverworld(state, dt, input = {}, events = []) {
           : SURVIVAL.WARMTH_DRAIN_NIGHT;
 
     const biomeNow = getBiomeAt(world, player.x, player.y);
+    const size = world.size || WORLD_SIZE;
+    const ptx = Math.floor(player.x / OW_TILE);
+    const pty = Math.floor(player.y / OW_TILE);
+    let nearHotSpring = biomeNow === BIOME.HOT_SPRING;
+    if (!nearHotSpring) {
+      for (let oy = -1; oy <= 1 && !nearHotSpring; oy++) {
+        for (let ox = -1; ox <= 1; ox++) {
+          const tx = ptx + ox;
+          const ty = pty + oy;
+          if (inBounds(tx, ty, size) && world.tiles[tileIndex(tx, ty, size)] === BIOME.HOT_SPRING) {
+            nearHotSpring = true;
+            break;
+          }
+        }
+      }
+    }
+
     if (biomeNow === BIOME.HIGHLANDS) coldDrain *= SURVIVAL.WARMTH_DRAIN_HIGHLANDS_MULT;
-    if (biomeNow === BIOME.DRIFT_ISLES || biomeNow === BIOME.WIND_CHASM) coldDrain *= SURVIVAL.WARMTH_DRAIN_DRIFT_MULT;
+    else if (biomeNow === BIOME.DRIFT_ISLES || biomeNow === BIOME.WIND_CHASM) coldDrain *= SURVIVAL.WARMTH_DRAIN_DRIFT_MULT;
+    else if (biomeNow === BIOME.TUNDRA) coldDrain *= SURVIVAL.WARMTH_DRAIN_TUNDRA_MULT;
+    else if (biomeNow === BIOME.TAIGA) coldDrain *= SURVIVAL.WARMTH_DRAIN_TAIGA_MULT;
+    else if (biomeNow === BIOME.MIST_BOG) coldDrain *= SURVIVAL.WARMTH_DRAIN_BOG_MULT;
+    else if ((biomeNow === BIOME.DUNES || biomeNow === BIOME.CANYON) && phase === 'day') coldDrain *= SURVIVAL.WARMTH_DRAIN_HOT_DAY_MULT;
     if (gear.cloak) coldDrain *= SURVIVAL.CLOAK_COLD_MULT;
     if (gear.lantern) coldDrain *= SURVIVAL.LANTERN_COLD_MULT;
     if (state.buffs.hearthBlessing > 0) coldDrain *= 0.75;
@@ -889,12 +966,19 @@ export function stepOverworld(state, dt, input = {}, events = []) {
       state.warmth = Math.min(SURVIVAL.MAX_WARMTH, state.warmth + SURVIVAL.WARMTH_REGEN_SUNSTONE * dt);
       state.energy = Math.max(0, state.energy - (player.moving ? SURVIVAL.ENERGY_DRAIN_MOVE * 0.5 : SURVIVAL.ENERGY_DRAIN_IDLE) * dt);
     } else {
-      if (isInsideSunbeam(state, player.x, player.y)) {
+      if (nearHotSpring) {
+        state.warmth = Math.min(SURVIVAL.MAX_WARMTH, state.warmth + SURVIVAL.WARMTH_REGEN_HOT_SPRING * dt);
+      } else if (isInsideSunbeam(state, player.x, player.y)) {
         state.warmth = Math.min(SURVIVAL.MAX_WARMTH, state.warmth + 4.0 * dt);
       } else {
         state.warmth = Math.max(0, state.warmth - coldDrain * dt);
       }
       let eDrain = player.moving ? SURVIVAL.ENERGY_DRAIN_MOVE : SURVIVAL.ENERGY_DRAIN_IDLE;
+      if ((biomeNow === BIOME.DUNES || biomeNow === BIOME.CANYON) && phase === 'day') {
+        eDrain *= SURVIVAL.HEAT_ENERGY_DRAIN_MULT;
+      } else if (biomeNow === BIOME.OASIS) {
+        eDrain *= SURVIVAL.OASIS_ENERGY_MULT;
+      }
       if (state.buffs.hearthBlessing > 0) eDrain *= 0.75;
       if ((state.hearthLevel || 1) >= 4 && phase === 'day') {
         state.energy = Math.min(SURVIVAL.MAX_ENERGY, state.energy + 0.6 * dt);
@@ -971,7 +1055,7 @@ export function performCozyRescue(state, events, reason = 'dozed_off') {
     });
   }
 
-  let nearestFire = world.structures[0];
+  let nearestFire = null;
   let bestD = Infinity;
   for (const st of world.structures) {
     if (st.type === STRUCTURE.HEARTH || st.type === STRUCTURE.CAMPFIRE) {
@@ -982,11 +1066,13 @@ export function performCozyRescue(state, events, reason = 'dozed_off') {
       }
     }
   }
+  const rescueTx = nearestFire ? nearestFire.tx : world.spawn.tx;
+  const rescueTy = nearestFire ? nearestFire.ty : world.spawn.ty;
 
   state.scene = 'overworld';
   state.activeDungeon = null;
-  player.x = (nearestFire.tx + 0.5) * OW_TILE;
-  player.y = (nearestFire.ty + 1.15) * OW_TILE;
+  player.x = (rescueTx + 0.5) * OW_TILE;
+  player.y = (rescueTy + 1.15) * OW_TILE;
   player.autoExitLock = null;
   player.autoInteract = null;
   player.dashTimer = 0;

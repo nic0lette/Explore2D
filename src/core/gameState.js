@@ -12,8 +12,9 @@ import {
   HEARTH_TIERS,
   WEATHER_TYPES
 } from './constants.js';
-import { RECIPES, RECIPE_BY_ID, canAfford, spendCost, getNextHearthUpgrade } from './recipes.js';
-import { generateOverworld, tileIndex } from './worldGen.js';
+import { RECIPES, RECIPE_BY_ID, canAfford, spendCost, missingItems, getNextHearthUpgrade } from './recipes.js';
+import { tileIndex } from './worldGen.js';
+import { generateIsland, ISLAND_DEFS } from './islands.js';
 import {
   stepOverworld,
   findNearestInteractable,
@@ -59,14 +60,20 @@ export function normalizeCaveStyle() {
   return 'drift';
 }
 
-export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy', size } = {}) {
-  const world = generateOverworld(seed, size ? { size } : undefined);
+export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy', size, islandId = 'hearth_isle' } = {}) {
+  const world = generateIsland(seed, islandId, size ? { size } : undefined);
   const startX = (world.spawn.tx + 0.5) * OW_TILE;
   const startY = (world.spawn.ty + 1.2) * OW_TILE;
+  const unlockedIslands = new Set(['hearth_isle']);
+  unlockedIslands.add(world.islandId || islandId);
 
   const state = {
     version: 1,
     seed: world.seed,
+    currentIslandId: world.islandId || 'hearth_isle',
+    unlockedIslands,
+    repairedPortals: new Set(),
+    islandDeltas: {},
     mode: mode === 'explorer' ? 'explorer' : 'cozy',
     caveStyle: 'drift',
     scene: 'overworld', // 'overworld' | 'dungeon'
@@ -172,6 +179,147 @@ export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy', size }
   return state;
 }
 
+function snapshotIslandDelta(world) {
+  const placedStructures = world.structures.filter((s) => s.id !== 'hearth-spawn');
+  return {
+    placedStructures,
+    bridgeTiles: Array.from(world.bridgeTiles),
+    droppedSatchels: world.droppedSatchels,
+    discoveredB64: encodeBitsetBase64(world.discovered)
+  };
+}
+
+function applyIslandDelta(state, world, delta) {
+  const baseStructures = world.structures.filter((s) => s.id === 'hearth-spawn');
+  if (delta) {
+    if (Array.isArray(delta.placedStructures)) {
+      world.structures = [...baseStructures, ...delta.placedStructures];
+    }
+    if (Array.isArray(delta.bridgeTiles)) {
+      world.bridgeTiles = new Set(delta.bridgeTiles);
+    }
+    if (Array.isArray(delta.droppedSatchels)) {
+      world.droppedSatchels = delta.droppedSatchels;
+    }
+    if (typeof delta.discoveredB64 === 'string') {
+      decodeBitsetBase64(delta.discoveredB64, world.discovered);
+    } else if (Array.isArray(delta.discoveredArr)) {
+      for (const i of delta.discoveredArr) {
+        if (i >= 0 && i < world.discovered.length) world.discovered[i] = 1;
+      }
+    }
+  }
+  // Sync global solved shrines and repaired portals onto the active island
+  if (state.solvedShrines && world.shrines) {
+    for (const sh of world.shrines) {
+      if (state.solvedShrines.has(sh.id)) {
+        sh.solved = true;
+        for (const st of sh.stones) st.lit = true;
+      }
+    }
+  }
+  if (state.repairedPortals && world.portals) {
+    for (const pt of world.portals) {
+      if (state.repairedPortals.has(pt.id)) pt.repaired = true;
+    }
+  }
+  world.mapFullDirty = true;
+  if (world.dirtyMapTiles) world.dirtyMapTiles.length = 0;
+}
+
+export function repairPortal(state, portal, events = []) {
+  if (!portal) return { ok: false, reason: 'no_portal' };
+  if (portal.repaired) return { ok: false, reason: 'already_repaired' };
+  if (!canAfford(state.inventory, portal.cost)) {
+    const missing = missingItems(state.inventory, { cost: portal.cost });
+    events.push({ type: 'portal_need_resources', portal, missing });
+    return { ok: false, reason: 'missing_resources', missing };
+  }
+  spendCost(state.inventory, portal.cost);
+  portal.repaired = true;
+  if (!state.repairedPortals) state.repairedPortals = new Set();
+  state.repairedPortals.add(portal.id);
+  if (!state.unlockedIslands) state.unlockedIslands = new Set(['hearth_isle']);
+  state.unlockedIslands.add(portal.targetIslandId);
+  state.stats.crafted = (state.stats.crafted || 0) + 1;
+  revealFog(state.world, portal.tx, portal.ty, 12);
+  state.warmth = Math.min(SURVIVAL.MAX_WARMTH, state.warmth + 20);
+  state.energy = Math.min(SURVIVAL.MAX_ENERGY, state.energy + 20);
+  const px = (portal.tx + 0.5) * OW_TILE;
+  const py = (portal.ty + 0.5) * OW_TILE;
+  events.push({
+    type: 'portal_repaired',
+    portal,
+    targetIslandId: portal.targetIslandId,
+    targetName: ISLAND_DEFS[portal.targetIslandId]?.name || portal.targetIslandId,
+    x: px,
+    y: py
+  });
+  return { ok: true, action: 'portal_repaired', targetIslandId: portal.targetIslandId };
+}
+
+function executeIslandTravel(state, targetIslandId, events = []) {
+  const prevIslandId = state.currentIslandId || 'hearth_isle';
+  if (!state.islandDeltas) state.islandDeltas = {};
+  state.islandDeltas[prevIslandId] = snapshotIslandDelta(state.world);
+
+  const nextWorld = generateIsland(state.seed, targetIslandId);
+  applyIslandDelta(state, nextWorld, state.islandDeltas[targetIslandId]);
+
+  const entryPortal =
+    (nextWorld.portals || []).find((p) => p.targetIslandId === prevIslandId) ||
+    (nextWorld.portals || []).find((p) => p.isArrival) ||
+    null;
+  const spawnTx = entryPortal ? entryPortal.tx : nextWorld.spawn.tx;
+  const spawnTy = entryPortal ? entryPortal.ty : nextWorld.spawn.ty;
+
+  state.world = nextWorld;
+  state.currentIslandId = targetIslandId;
+  state.scene = 'overworld';
+  state.activeDungeon = null;
+  state.dgPlayer = null;
+  state.activeEntrance = null;
+  state.placementMode = null;
+  state.player.x = (spawnTx + 0.5) * OW_TILE;
+  state.player.y = (spawnTy + 1.45) * OW_TILE;
+  state.player.lastTx = spawnTx;
+  state.player.lastTy = spawnTy;
+  state.player.autoInteract = null;
+  state.player.autoExitLock = null;
+  state.player.dashTimer = 0;
+  state.player.hopActive = false;
+  if (state.weather) {
+    state.weather.starfalls = [];
+    state.weather.sunbeams = [];
+  }
+  revealFog(nextWorld, spawnTx, spawnTy, OW_PLAYER.DISCOVER_RADIUS);
+  state.interactable = findNearestInteractable(state);
+  events.push({
+    type: 'island_travel',
+    fromIslandId: prevIslandId,
+    islandId: targetIslandId,
+    islandName: nextWorld.islandName,
+    climate: nextWorld.climate,
+    climateLabel: ISLAND_DEFS[targetIslandId]?.climateLabel || nextWorld.climate
+  });
+}
+
+export function travelToIsland(state, targetIslandId, events = [], { instantTransition = false } = {}) {
+  if (!ISLAND_DEFS[targetIslandId]) return { ok: false, reason: 'unknown_island' };
+  if (!state.unlockedIslands || !state.unlockedIslands.has(targetIslandId)) {
+    return { ok: false, reason: 'locked_island' };
+  }
+  if ((state.currentIslandId || 'hearth_isle') === targetIslandId) {
+    return { ok: false, reason: 'same_island' };
+  }
+  if (instantTransition) {
+    executeIslandTravel(state, targetIslandId, events);
+  } else {
+    startTransition(state, (midEvents) => executeIslandTravel(state, targetIslandId, midEvents || events));
+  }
+  return { ok: true, action: 'island_travel', targetIslandId };
+}
+
 export function enterDungeonInstant(state, entrance, events = []) {
   const dg = generateDriftCave(state.seed, entrance.id, entrance.tier);
   if (state.clearedDungeons.has(entrance.id)) {
@@ -265,11 +413,21 @@ export function triggerAction(state, events = [], { instantTransition = false } 
     return { ok: true, action: 'enter_dungeon', entrance: inter.target };
   }
 
+  if (inter.kind === 'portal_repair') {
+    return repairPortal(state, inter.target, events);
+  }
+
+  if (inter.kind === 'portal_travel') {
+    return travelToIsland(state, inter.target.targetIslandId, events, { instantTransition });
+  }
+
   if (inter.kind === 'waystone') {
+    const hearth = state.world.structures.find((s) => s.type === STRUCTURE.HEARTH);
+    const homeNode = hearth || { tx: state.world.spawn.tx, ty: state.world.spawn.ty, type: 'spawn' };
     const waystones = state.world.structures.filter((s) => s.type === STRUCTURE.WAYSTONE);
     if ((state.hearthLevel || 1) >= 3 && waystones.length >= 2) {
-      const nodes = [state.world.structures[0], ...waystones];
-      const curIdx = nodes.findIndex((s) => s.id === inter.target.id);
+      const nodes = [homeNode, ...waystones];
+      const curIdx = nodes.findIndex((s) => s.id && s.id === inter.target.id);
       const next = nodes[(curIdx + 1) % nodes.length];
       state.player.x = (next.tx + 0.5) * OW_TILE;
       state.player.y = (next.ty + 1.2) * OW_TILE;
@@ -278,8 +436,8 @@ export function triggerAction(state, events = [], { instantTransition = false } 
       events.push({ type: 'warp_home', x: state.player.x, y: state.player.y, target: next.type });
       return { ok: true, action: 'warp_network' };
     }
-    state.player.x = (state.world.spawn.tx + 0.5) * OW_TILE;
-    state.player.y = (state.world.spawn.ty + 1.2) * OW_TILE;
+    state.player.x = (homeNode.tx + 0.5) * OW_TILE;
+    state.player.y = (homeNode.ty + 1.2) * OW_TILE;
     state.player.autoExitLock = null;
     state.player.autoInteract = null;
     events.push({ type: 'warp_home', x: state.player.x, y: state.player.y });
@@ -441,7 +599,7 @@ export function stepGame(state, dt, input = {}) {
     if (tr.phase === 'out') {
       tr.alpha = Math.min(1, tr.alpha + dt * speed);
       if (tr.alpha >= 1) {
-        if (tr.onMid) tr.onMid();
+        if (tr.onMid) tr.onMid(events);
         tr.onMid = null;
         tr.phase = 'in';
       }
@@ -472,11 +630,16 @@ export function stepGame(state, dt, input = {}) {
 }
 
 export function serializeState(state) {
-  const placedStructures = state.world.structures.filter((s) => s.id !== 'hearth-spawn');
+  const curDelta = snapshotIslandDelta(state.world);
+  const islandDeltas = { ...(state.islandDeltas || {}), [state.currentIslandId || 'hearth_isle']: curDelta };
   return JSON.stringify({
     version: 1,
     seed: state.seed,
     worldSize: state.world.size,
+    currentIslandId: state.currentIslandId || 'hearth_isle',
+    unlockedIslands: Array.from(state.unlockedIslands || ['hearth_isle']),
+    repairedPortals: Array.from(state.repairedPortals || []),
+    islandDeltas,
     mode: state.mode,
     caveStyle: 'drift',
     elapsedSec: state.elapsedSec,
@@ -499,10 +662,10 @@ export function serializeState(state) {
     inventory: state.inventory,
     gear: state.gear,
     clearedDungeons: Array.from(state.clearedDungeons),
-    placedStructures,
-    bridgeTiles: Array.from(state.world.bridgeTiles),
-    droppedSatchels: state.world.droppedSatchels,
-    discoveredB64: encodeBitsetBase64(state.world.discovered),
+    placedStructures: curDelta.placedStructures,
+    bridgeTiles: curDelta.bridgeTiles,
+    droppedSatchels: curDelta.droppedSatchels,
+    discoveredB64: curDelta.discoveredB64,
     stats: state.stats
   });
 }
@@ -511,8 +674,9 @@ export function deserializeState(rawJson) {
   try {
     const data = JSON.parse(rawJson);
     if (!data || data.version !== 1 || !data.seed) return null;
+    const islandId = data.currentIslandId && ISLAND_DEFS[data.currentIslandId] ? data.currentIslandId : 'hearth_isle';
     const size = Number.isInteger(data.worldSize) && data.worldSize >= 64 ? data.worldSize : undefined;
-    const state = createGameState({ seed: data.seed, mode: data.mode || 'cozy', size });
+    const state = createGameState({ seed: data.seed, mode: data.mode || 'cozy', size, islandId });
     state.elapsedSec = Number(data.elapsedSec) || 0;
     state.day = Number(data.day) || 1;
     state.timeOfDay = typeof data.timeOfDay === 'number' ? data.timeOfDay : SURVIVAL.START_TIME_OF_DAY;
@@ -521,17 +685,16 @@ export function deserializeState(rawJson) {
     state.hasSunstone = Boolean(data.hasSunstone);
     state.victoryShown = Boolean(data.victoryShown);
     state.hearthLevel = Math.max(1, Math.min(4, Number(data.hearthLevel) || 1));
+    state.unlockedIslands = new Set(Array.isArray(data.unlockedIslands) && data.unlockedIslands.length ? data.unlockedIslands : ['hearth_isle']);
+    state.unlockedIslands.add('hearth_isle');
+    state.unlockedIslands.add(islandId);
+    state.repairedPortals = new Set(Array.isArray(data.repairedPortals) ? data.repairedPortals : []);
+    state.islandDeltas = data.islandDeltas && typeof data.islandDeltas === 'object' ? { ...data.islandDeltas } : {};
     if (data.caveMastery && typeof data.caveMastery === 'object') {
       state.caveMastery = { ...data.caveMastery };
     }
     if (Array.isArray(data.solvedShrines)) {
       state.solvedShrines = new Set(data.solvedShrines);
-      for (const sh of state.world.shrines || []) {
-        if (state.solvedShrines.has(sh.id)) {
-          sh.solved = true;
-          for (const st of sh.stones) st.lit = true;
-        }
-      }
     }
     if (data.buffs && typeof data.buffs === 'object') {
       state.buffs = {
@@ -555,24 +718,14 @@ export function deserializeState(rawJson) {
     if (Array.isArray(data.clearedDungeons)) {
       state.clearedDungeons = new Set(data.clearedDungeons);
     }
-    if (Array.isArray(data.placedStructures)) {
-      state.world.structures = [state.world.structures[0], ...data.placedStructures];
-    }
-    if (Array.isArray(data.bridgeTiles)) {
-      state.world.bridgeTiles = new Set(data.bridgeTiles);
-    }
-    if (Array.isArray(data.droppedSatchels)) {
-      state.world.droppedSatchels = data.droppedSatchels;
-    }
-    if (typeof data.discoveredB64 === 'string') {
-      decodeBitsetBase64(data.discoveredB64, state.world.discovered);
-    } else if (Array.isArray(data.discoveredArr)) {
-      for (const i of data.discoveredArr) {
-        if (i >= 0 && i < state.world.discovered.length) state.world.discovered[i] = 1;
-      }
-    }
-    state.world.mapFullDirty = true;
-    if (state.world.dirtyMapTiles) state.world.dirtyMapTiles.length = 0;
+    const delta = state.islandDeltas[islandId] || {
+      placedStructures: data.placedStructures,
+      bridgeTiles: data.bridgeTiles,
+      droppedSatchels: data.droppedSatchels,
+      discoveredB64: data.discoveredB64,
+      discoveredArr: data.discoveredArr
+    };
+    applyIslandDelta(state, state.world, delta);
     if (data.stats) {
       state.stats = { ...state.stats, ...data.stats };
     }

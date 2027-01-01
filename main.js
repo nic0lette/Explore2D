@@ -18,9 +18,11 @@ import {
   upgradeHearth,
   eatBerry,
   exitDungeonInstant,
+  travelToIsland,
   serializeState,
   deserializeState
 } from './src/core/gameState.js';
+import { ISLAND_ORDER, ISLAND_DEFS } from './src/core/islands.js';
 import { getBiomeAt, getDayPhase, isNearLitFire } from './src/core/overworldSim.js';
 import { createParticleSystem } from './src/render/particles.js';
 import { createOverworldRenderer } from './src/render/overworldRenderer.js';
@@ -84,6 +86,8 @@ const btnCloseCraft = document.getElementById('btn-close-craft');
 const btnMap = document.getElementById('btn-map');
 const minimapWrap = document.getElementById('minimap-wrap');
 const mapModal = document.getElementById('map-modal');
+const mapTitle = document.getElementById('map-title');
+const seaChart = document.getElementById('sea-chart');
 const mapStats = document.getElementById('map-stats');
 const btnCloseMap = document.getElementById('btn-close-map');
 
@@ -501,6 +505,22 @@ function handleEvents(events) {
       const msg = ev.recipeId === 'sunbeam_brew' ? '+60 Warmth & Flow Elixir!' : ev.type === 'consume' ? '+45 Warmth & Energy' : '+Warmth';
       particles.addCallout(state.player.x, state.player.y - 16, msg, '#ffd6a1');
       saveGame();
+    } else if (ev.type === 'portal_repaired') {
+      particles.emit(ev.x, ev.y, { count: 28, color: '#5ef2db', speed: 130, life: 0.9, ring: true, size: 18 });
+      particles.emit(ev.x, ev.y, { count: 20, color: '#ffe07a', speed: 110, life: 0.75 });
+      showToast(`Portal Repaired! ${ev.targetName} linked to Sea Chart!`, 3.4);
+      syncHud(true);
+      saveGame();
+    } else if (ev.type === 'portal_need_resources') {
+      const needStr = Object.entries(ev.missing || {})
+        .map(([res, amt]) => `${amt} ${RESOURCE_META[res]?.label || res}`)
+        .join(', ');
+      showToast(needStr ? `Need ${needStr} to repair portal` : 'Need more resources to repair portal', 2.8);
+    } else if (ev.type === 'island_travel') {
+      particles.clear();
+      showToast(`Arrived at ${ev.islandName} (${ev.climateLabel})`, 2.8);
+      syncHud(true);
+      saveGame();
     } else if (ev.type === 'new_day') {
       showToast(`Day ${ev.day} begins`, 2.0);
       saveGame();
@@ -678,7 +698,8 @@ function syncHud(force = false) {
 
   if (!inCave) {
     const b = getBiomeAt(state.world, state.player.x, state.player.y);
-    const bLabel = BIOME_NAMES[b] || 'Wilderness';
+    const islandShort = ISLAND_DEFS[state.currentIslandId]?.shortName || 'Isle';
+    const bLabel = `${islandShort} · ${BIOME_NAMES[b] || 'Wilderness'}`;
     if (force || bLabel !== hudCache.biome) {
       hudCache.biome = bLabel;
       biomeLabel.textContent = bLabel;
@@ -808,17 +829,21 @@ function syncHud(force = false) {
       const k = state.interactable.kind;
       nextActionLabel = k === 'entrance'
         ? (state.interactable.cleared ? `T${state.interactable.target.tier} Vault` : `Enter T${state.interactable.target.tier}`)
-        : k === 'node'
-          ? 'Gather'
-          : k === 'waystone'
-            ? 'Warp'
-            : k === 'hearth_warp'
-              ? 'Warp'
-              : k === 'hearth_upgrade'
-                ? 'Upgrade'
-                : k === 'roast'
-                  ? 'Roast'
-                  : 'Take';
+        : k === 'portal_repair'
+          ? 'Repair'
+          : k === 'portal_travel'
+            ? 'Travel'
+            : k === 'node'
+              ? 'Gather'
+              : k === 'waystone'
+                ? 'Warp'
+                : k === 'hearth_warp'
+                  ? 'Warp'
+                  : k === 'hearth_upgrade'
+                    ? 'Upgrade'
+                    : k === 'roast'
+                      ? 'Roast'
+                      : 'Take';
     }
   }
   if (force || nextActionHidden !== hudCache.actionHidden) {
@@ -962,16 +987,65 @@ const openCraft = () => {
   }
 };
 
+function renderSeaChart() {
+  if (!seaChart) return;
+  seaChart.innerHTML = '';
+  ISLAND_ORDER.forEach((id, idx) => {
+    const def = ISLAND_DEFS[id];
+    const unlocked = state.unlockedIslands ? state.unlockedIslands.has(id) : id === 'hearth_isle';
+    const isCurrent = (state.currentIslandId || 'hearth_isle') === id;
+
+    if (idx > 0) {
+      const link = document.createElement('span');
+      const prevUnlocked = state.unlockedIslands?.has(id);
+      link.className = `sea-link${prevUnlocked ? ' linked' : ''}`;
+      link.setAttribute('aria-hidden', 'true');
+      seaChart.appendChild(link);
+    }
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `island-node${isCurrent ? ' active' : unlocked ? ' unlocked' : ' locked'}`;
+    btn.disabled = !unlocked || isCurrent;
+    btn.title = isCurrent ? `${def.name} (Current)` : unlocked ? `Travel to ${def.name}` : def.unlockHint;
+
+    const name = document.createElement('span');
+    name.className = 'island-name';
+    name.textContent = unlocked ? def.shortName : 'Locked';
+    btn.appendChild(name);
+
+    const tag = document.createElement('span');
+    tag.className = `climate-tag ${def.climate}`;
+    tag.textContent = unlocked ? def.climateLabel : 'Portal';
+    btn.appendChild(tag);
+
+    if (unlocked && !isCurrent) {
+      btn.addEventListener('click', () => {
+        closeAllModals();
+        const evs = [];
+        travelToIsland(state, id, evs);
+        handleEvents(evs);
+        syncHud(true);
+      });
+    }
+    seaChart.appendChild(btn);
+  });
+}
+
 const openMap = () => {
   if (isTitle) return;
   const open = !mapModal.classList.contains('hidden');
   closeAllModals();
   if (!open) {
+    if (mapTitle) mapTitle.textContent = state.world.islandName || 'World Map';
+    renderSeaChart();
     renderWorldMap(bigMapCtx, bigMapCanvas.width, state, true);
     const mt = getMasteryTotals();
+    const islandCleared = state.world.entrances.filter((e) => state.clearedDungeons.has(e.id)).length;
     const shrineTotal = state.world.shrines?.length || 0;
-    const shrineDone = state.solvedShrines?.size || 0;
-    mapStats.textContent = `${state.clearedDungeons.size}/${state.world.entrances.length} Vaults · ★ ${mt.stars}/${mt.maxStars} · Shrines ${shrineDone}/${shrineTotal} · Seed: ${state.seed}`;
+    const shrineDone = (state.world.shrines || []).filter((sh) => sh.solved).length;
+    const unlockedCount = state.unlockedIslands ? state.unlockedIslands.size : 1;
+    mapStats.textContent = `${state.world.size}×${state.world.size} · ${unlockedCount}/${ISLAND_ORDER.length} Islands · ${islandCleared}/${state.world.entrances.length} Caves · ${shrineDone}/${shrineTotal} Shrines · ★ ${mt.stars}/${mt.maxStars}`;
     mapModal.classList.remove('hidden');
     state.paused = true;
   }

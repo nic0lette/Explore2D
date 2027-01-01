@@ -1,9 +1,18 @@
 import assert from 'node:assert/strict';
 import { generateDriftCave, stepDriftCave } from '../src/core/driftDungeon.js';
-import { createGameState, enterDungeonInstant, exitDungeonInstant, serializeState, deserializeState } from '../src/core/gameState.js';
+import {
+  createGameState,
+  enterDungeonInstant,
+  exitDungeonInstant,
+  repairPortal,
+  travelToIsland,
+  serializeState,
+  deserializeState
+} from '../src/core/gameState.js';
 import { stepOverworld, gatherNode } from '../src/core/overworldSim.js';
 import { generateOverworld, getWorldReachabilityReport } from '../src/core/worldGen.js';
-import { OW_PLAYER, OW_TILE, SURVIVAL } from '../src/core/constants.js';
+import { generateIsland, ISLAND_ORDER } from '../src/core/islands.js';
+import { OW_PLAYER, OW_TILE, SURVIVAL, BIOME, RESOURCE, STRUCTURE } from '../src/core/constants.js';
 
 let passed = 0;
 function test(name, fn) {
@@ -301,6 +310,7 @@ test('serializeState and deserializeState preserve progress accurately across re
   // Older saves referencing archived cave styles and legacy discoveredArr migrate cleanly
   const legacyObj = { ...parsed, caveStyle: 'dig', discoveredArr: [77, 199] };
   delete legacyObj.discoveredB64;
+  delete legacyObj.islandDeltas;
   const migrated = deserializeState(JSON.stringify(legacyObj));
   assert.equal(migrated.caveStyle, 'drift');
   assert.equal(migrated.world.discovered[77], 1);
@@ -338,6 +348,118 @@ test('generateOverworld scales cleanly to 160x160 with full reachability', () =>
   const report = getWorldReachabilityReport(world);
   assert.equal(report.allEntrancesReachable, true, 'Expected all entrances reachable on 160x160 world');
   assert.equal(report.allShrinesReachable, true, 'Expected all shrines reachable on 160x160 world');
+});
+
+test('all 3 archipelago islands generate distinct climates and 100% reachability across 20 seeds', () => {
+  const expectedSizes = { hearth_isle: 96, amber_atoll: 144, rime_crag: 160 };
+  for (let s = 1; s <= 20; s++) {
+    const seed = `archipelago-seed-${s}`;
+    for (const id of ISLAND_ORDER) {
+      const world = generateIsland(seed, id);
+      assert.equal(world.islandId, id);
+      assert.equal(world.size, expectedSizes[id], `Expected ${id} size=${expectedSizes[id]}`);
+      assert.ok(world.portals.length >= 1, `Expected portals on ${id}`);
+
+      const report = getWorldReachabilityReport(world);
+      assert.equal(report.allEntrancesReachable, true, `Unreachable entrance on ${id} (${seed})`);
+      assert.equal(report.allShrinesReachable, true, `Unreachable shrine on ${id} (${seed})`);
+      assert.equal(report.allPortalsReachable, true, `Unreachable portal on ${id} (${seed})`);
+
+      if (id === 'amber_atoll') {
+        assert.ok(world.tiles.includes(BIOME.DUNES), 'Amber Atoll must have DUNES');
+        assert.ok(world.tiles.includes(BIOME.CANYON), 'Amber Atoll must have CANYON');
+        assert.ok(world.tiles.includes(BIOME.OASIS), 'Amber Atoll must have OASIS');
+      } else if (id === 'rime_crag') {
+        assert.ok(world.tiles.includes(BIOME.TUNDRA), 'Rime Crag must have TUNDRA');
+        assert.ok(world.tiles.includes(BIOME.TAIGA), 'Rime Crag must have TAIGA');
+        assert.ok(world.tiles.includes(BIOME.MIST_BOG), 'Rime Crag must have MIST_BOG');
+        assert.ok(world.tiles.includes(BIOME.HOT_SPRING), 'Rime Crag must have HOT_SPRING');
+      }
+    }
+  }
+});
+
+test('portal repair, 3-island travel loop, and islandDeltas preserve structures and fog', () => {
+  const state = createGameState({ seed: 'portal-loop-42', mode: 'cozy' });
+  state.inventory[RESOURCE.WOOD] = 50;
+  state.inventory[RESOURCE.STONE] = 50;
+  state.inventory[RESOURCE.BERRY] = 20;
+  state.inventory[RESOURCE.FIBER] = 50;
+  state.inventory[RESOURCE.MOSS] = 50;
+  state.inventory[RESOURCE.CRYSTAL] = 20;
+
+  // Add a custom campfire on Hearth Isle to verify delta retention
+  state.world.structures.push({ id: 'test-cf-hearth', type: STRUCTURE.CAMPFIRE, tx: 45, ty: 45, placedAt: 1 });
+  state.world.discovered[333] = 1;
+
+  // 1. Repair Hearth -> Amber Atoll
+  const pAmber = state.world.portals.find((p) => p.id === 'portal-amber');
+  const rep1 = repairPortal(state, pAmber, []);
+  assert.equal(rep1.ok, true);
+  assert.equal(pAmber.repaired, true);
+  assert.ok(state.unlockedIslands.has('amber_atoll'));
+
+  // 2. Travel Hearth -> Amber Atoll
+  const tr1 = [];
+  assert.equal(travelToIsland(state, 'amber_atoll', tr1, { instantTransition: true }).ok, true);
+  assert.equal(state.currentIslandId, 'amber_atoll');
+  assert.equal(state.world.size, 144);
+  assert.ok(tr1.some((e) => e.type === 'island_travel' && e.islandId === 'amber_atoll'));
+
+  // 3. Repair Amber Atoll -> Rime Crag
+  const pRime = state.world.portals.find((p) => p.id === 'portal-rime');
+  assert.equal(repairPortal(state, pRime, []).ok, true);
+  assert.ok(state.unlockedIslands.has('rime_crag'));
+
+  // 4. Serialize while on Amber Atoll and restore
+  const saved = deserializeState(serializeState(state));
+  assert.equal(saved.currentIslandId, 'amber_atoll');
+  assert.equal(saved.world.size, 144);
+  assert.ok(saved.unlockedIslands.has('amber_atoll'));
+  assert.ok(saved.unlockedIslands.has('rime_crag'));
+  assert.ok(saved.repairedPortals.has('portal-amber'));
+  assert.ok(saved.repairedPortals.has('portal-rime'));
+  assert.ok(saved.islandDeltas.hearth_isle, 'Expected saved Hearth Isle delta');
+
+  // 5. Travel Amber Atoll -> Rime Crag and repair Rime -> Hearth
+  assert.equal(travelToIsland(saved, 'rime_crag', [], { instantTransition: true }).ok, true);
+  assert.equal(saved.currentIslandId, 'rime_crag');
+  assert.equal(saved.world.size, 160);
+  const pHearth = saved.world.portals.find((p) => p.id === 'portal-hearth');
+  assert.equal(repairPortal(saved, pHearth, []).ok, true);
+
+  // 6. Travel back to Hearth Isle and confirm custom campfire & fog survived
+  assert.equal(travelToIsland(saved, 'hearth_isle', [], { instantTransition: true }).ok, true);
+  assert.equal(saved.currentIslandId, 'hearth_isle');
+  assert.ok(saved.world.structures.some((s) => s.id === 'test-cf-hearth'), 'Expected Hearth campfire preserved');
+  assert.equal(saved.world.discovered[333], 1, 'Expected Hearth fog preserved');
+  assert.equal(saved.world.portals.find((p) => p.id === 'portal-amber').repaired, true, 'Expected portal stayed repaired');
+});
+
+test('climate survival mechanics differentiate hot, cold, oasis, and hot spring tiles', () => {
+  function runTile(biome, startWarmth = 60, startEnergy = 80) {
+    const state = createGameState({ seed: 'climate-check-1', mode: 'cozy' });
+    state.timeOfDay = 0.5; // noon (day)
+    state.world.structures = []; // remove hearth aura
+    state.world.tiles.fill(biome);
+    state.player.x = (state.world.spawn.tx + 0.5) * OW_TILE;
+    state.player.y = (state.world.spawn.ty + 0.5) * OW_TILE;
+    state.warmth = startWarmth;
+    state.energy = startEnergy;
+    stepOverworld(state, 1.0, {});
+    return { warmth: state.warmth, energy: state.energy };
+  }
+
+  const hotSpring = runTile(BIOME.HOT_SPRING, 50, 80);
+  assert.ok(hotSpring.warmth > 50, `Expected hot spring to warm player (got ${hotSpring.warmth})`);
+
+  const meadow = runTile(BIOME.MEADOW, 80, 80);
+  const tundra = runTile(BIOME.TUNDRA, 80, 80);
+  assert.ok(tundra.warmth < meadow.warmth, `Expected Tundra (${tundra.warmth}) to chill faster than Meadow (${meadow.warmth})`);
+
+  const dunes = runTile(BIOME.DUNES, 80, 80);
+  const oasis = runTile(BIOME.OASIS, 80, 80);
+  assert.ok(dunes.energy < oasis.energy, `Expected daytime Dunes (${dunes.energy}) to drain energy faster than Oasis (${oasis.energy})`);
 });
 
 console.log(`\nAll ${passed} cave tests passed!`);

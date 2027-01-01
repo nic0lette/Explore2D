@@ -1,7 +1,7 @@
 {
   "name": "Explore2D",
   "short_name": "Explore2D",
-  "version": "v12",
+  "version": "v13",
   "description": "Peaceful procedural 2D wilderness survival and side-scrolling puzzle vaults.",
   "start_url": "./",
   "scope": "./",

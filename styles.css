@@ -794,11 +794,93 @@ button {
 }
 
 .dot.fire { background: #ff8c3a; }
+.dot.portal { background: #5ef2db; box-shadow: 0 0 0 1.5px #ffe07a inset; }
 .dot.shrine { background: #b89cff; }
 .dot.t1 { background: #f0a83f; }
 .dot.t2 { background: #42d1c1; }
 .dot.t3 { background: #86c8ff; }
 .dot.t4 { background: #ffcf56; }
+
+.sea-chart {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: 6px 4px;
+}
+
+.sea-link {
+  flex: 0 0 18px;
+  height: 2px;
+  background: transparent;
+  border-top: 2px dashed rgba(201, 192, 171, 0.34);
+}
+
+.sea-link.linked {
+  border-top: 2px solid #5ef2db;
+  box-shadow: 0 0 8px rgba(94, 242, 219, 0.5);
+}
+
+.island-node {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-main);
+  font-family: "Nunito", system-ui, sans-serif;
+  cursor: pointer;
+  transition: transform 90ms ease, border-color 140ms ease, background 140ms ease;
+}
+
+.island-node:active:not(:disabled) { transform: scale(0.96); }
+
+.island-node.active {
+  border-color: rgba(94, 242, 219, 0.8);
+  background: rgba(94, 242, 219, 0.14);
+  box-shadow: 0 0 0 1px rgba(94, 242, 219, 0.3);
+}
+
+.island-node.unlocked:hover {
+  border-color: rgba(255, 224, 122, 0.65);
+  background: rgba(255, 224, 122, 0.12);
+}
+
+.island-node.locked {
+  opacity: 0.52;
+  cursor: default;
+  border-style: dashed;
+}
+
+.island-name {
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.climate-tag {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-muted);
+}
+
+.climate-tag.temperate { color: #b5e39d; background: rgba(134, 186, 109, 0.18); }
+.climate-tag.hot { color: #ffd485; background: rgba(240, 168, 63, 0.2); }
+.climate-tag.cold { color: #a8dcff; background: rgba(134, 200, 255, 0.2); }
 
 .status-pill {
   pointer-events: none;

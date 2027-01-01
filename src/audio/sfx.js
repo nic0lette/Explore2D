@@ -182,6 +182,22 @@ export function createAudio() {
         tone(523.25, 0.28, 'triangle', 0.09, null, 0.18);
         tone(659.25, 0.48, 'sine', 0.1, null, 0.27);
         break;
+      case 'portal_repaired':
+        tone(392.0, 0.24, 'triangle', 0.085);
+        tone(493.88, 0.26, 'triangle', 0.085, null, 0.08);
+        tone(587.33, 0.28, 'triangle', 0.09, null, 0.16);
+        tone(783.99, 0.36, 'sine', 0.095, null, 0.24);
+        tone(1046.5, 0.52, 'sine', 0.09, null, 0.32);
+        break;
+      case 'island_travel':
+        tone(261.63, 0.26, 'sine', 0.07, 523.25);
+        tone(392.0, 0.32, 'triangle', 0.065, 783.99, 0.08);
+        tone(659.25, 0.44, 'sine', 0.06, 987.77, 0.16);
+        break;
+      case 'portal_need_resources':
+        tone(240, 0.11, 'triangle', 0.055, 200);
+        tone(190, 0.14, 'triangle', 0.05, 165, 0.09);
+        break;
       case 'hazard_respawn':
       case 'rescue':
         tone(280, 0.25, 'sine', 0.06, 170);

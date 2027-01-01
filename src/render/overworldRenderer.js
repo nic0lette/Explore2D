@@ -17,6 +17,7 @@ import {
 } from '../core/constants.js';
 import { tileIndex, inBounds } from '../core/worldGen.js';
 import { getPlacementTile } from '../core/overworldSim.js';
+import { ISLAND_DEFS } from '../core/islands.js';
 
 const BIOME_PALETTE = {
   [BIOME.WATER]: ['#4c98b5', '#468da9', '#55a2bf'],
@@ -26,7 +27,14 @@ const BIOME_PALETTE = {
   [BIOME.HIGHLANDS]: ['#9aa191', '#909887', '#a3aa9a'],
   [BIOME.DRIFT_ISLES]: ['#a6c79c', '#9ec094', '#b0d1a6'],
   [BIOME.CLIFF_LEDGE]: ['#b8a586', '#ad997b', '#c2b091'],
-  [BIOME.WIND_CHASM]: ['#3c5a6b', '#436375', '#375262']
+  [BIOME.WIND_CHASM]: ['#3c5a6b', '#436375', '#375262'],
+  [BIOME.DUNES]: ['#dfb96f', '#d6ae62', '#e6c47c'],
+  [BIOME.CANYON]: ['#c47b54', '#b96f4a', '#ce865f'],
+  [BIOME.OASIS]: ['#6db262', '#64a859', '#78bc6c'],
+  [BIOME.TUNDRA]: ['#d3e1e8', '#c8d8e0', '#dde9ef'],
+  [BIOME.TAIGA]: ['#5d8076', '#53766c', '#668a80'],
+  [BIOME.MIST_BOG]: ['#5b7a64', '#52705b', '#65856e'],
+  [BIOME.HOT_SPRING]: ['#5ec6c6', '#53baba', '#6cd1cf']
 };
 
 function makeRadialSprite(pxSize, stops) {
@@ -72,6 +80,11 @@ export function createOverworldRenderer() {
     [0.12, 'rgba(255, 242, 160, 0.34)'],
     [1, 'rgba(255, 232, 130, 0)']
   ]);
+  const portalGlowSprite = makeRadialSprite(64, [
+    [0, 'rgba(94, 242, 219, 0.45)'],
+    [0.6, 'rgba(255, 224, 122, 0.16)'],
+    [1, 'rgba(94, 242, 219, 0)']
+  ]);
   let chillGrad = null;
   let chillGradW = 0;
   let chillGradH = 0;
@@ -96,10 +109,13 @@ export function createOverworldRenderer() {
     drawList.push(it);
   }
 
-  function drawResourceNode(ctx, node, t) {
+  function drawResourceNode(ctx, node, t, biome = BIOME.MEADOW) {
     const x = (node.tx + 0.5) * OW_TILE;
     const y = (node.ty + 0.5) * OW_TILE;
     const sway = Math.sin(t * 2 + node.tx * 0.9 + node.ty * 0.7) * 1.4;
+    const isHot = biome === BIOME.DUNES || biome === BIOME.CANYON || biome === BIOME.OASIS;
+    const isCold = biome === BIOME.TUNDRA || biome === BIOME.TAIGA;
+    const isBog = biome === BIOME.MIST_BOG;
 
     if (node.depleted) {
       ctx.fillStyle = 'rgba(26, 36, 22, 0.22)';
@@ -115,54 +131,100 @@ export function createOverworldRenderer() {
     ctx.fill();
 
     if (node.type === RESOURCE.WOOD) {
-      ctx.fillStyle = '#755033';
-      ctx.fillRect(x - 3.5, y - 3, 7, 12);
-      ctx.fillStyle = '#3b6b38';
-      ctx.beginPath();
-      ctx.arc(x + sway * 0.7, y - 8, 11.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = node.variant === 0 ? '#5c944c' : '#6aa356';
-      ctx.beginPath();
-      ctx.arc(x - 2 + sway, y - 10, 8.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#8cc26c';
-      ctx.beginPath();
-      ctx.arc(x - 4 + sway, y - 12, 4, 0, Math.PI * 2);
-      ctx.fill();
+      if (isHot) {
+        // Curved desert/oasis palm tree
+        ctx.strokeStyle = '#9b6e42';
+        ctx.lineWidth = 4.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x, y + 8);
+        ctx.quadraticCurveTo(x + (node.variant === 0 ? 5 : -4), y - 2, x + sway * 0.8, y - 12);
+        ctx.stroke();
+        const tx = x + sway * 0.8;
+        const ty = y - 12;
+        ctx.strokeStyle = '#4e9144';
+        ctx.lineWidth = 3.2;
+        for (const [fx, fy] of [[-12, -1], [-8, -8], [1, -9], [10, -6], [12, 2], [-3, 3]]) {
+          ctx.beginPath();
+          ctx.moveTo(tx, ty);
+          ctx.quadraticCurveTo(tx + fx * 0.6, ty + fy - 3, tx + fx, ty + fy + 3);
+          ctx.stroke();
+        }
+      } else if (isCold) {
+        // Frosted evergreen pine
+        ctx.fillStyle = '#5c402c';
+        ctx.fillRect(x - 3, y - 1, 6, 10);
+        ctx.fillStyle = '#2d5952';
+        ctx.beginPath();
+        ctx.moveTo(x, y - 19);
+        ctx.lineTo(x + 12, y + 2);
+        ctx.lineTo(x - 12, y + 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#3f736a';
+        ctx.beginPath();
+        ctx.moveTo(x + sway * 0.4, y - 22);
+        ctx.lineTo(x + 9, y - 5);
+        ctx.lineTo(x - 9, y - 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#e6f3fa';
+        ctx.beginPath();
+        ctx.moveTo(x + sway * 0.4, y - 22);
+        ctx.lineTo(x + 5, y - 13);
+        ctx.lineTo(x - 5, y - 13);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.fillStyle = isBog ? '#5d4a3a' : '#755033';
+        ctx.fillRect(x - 3.5, y - 3, 7, 12);
+        ctx.fillStyle = isBog ? '#365e4d' : '#3b6b38';
+        ctx.beginPath();
+        ctx.arc(x + sway * 0.7, y - 8, 11.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = isBog ? '#4e8068' : (node.variant === 0 ? '#5c944c' : '#6aa356');
+        ctx.beginPath();
+        ctx.arc(x - 2 + sway, y - 10, 8.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = isBog ? '#74ab90' : '#8cc26c';
+        ctx.beginPath();
+        ctx.arc(x - 4 + sway, y - 12, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (node.type === RESOURCE.STONE) {
-      ctx.fillStyle = '#6f7982';
+      ctx.fillStyle = isHot ? '#99583c' : isCold ? '#6b7e8c' : '#6f7982';
       ctx.beginPath();
       ctx.ellipse(x - 2, y + 2, 10, 7.5, -0.15, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#9aa4ad';
+      ctx.fillStyle = isHot ? '#c27b56' : isCold ? '#9eb2bf' : '#9aa4ad';
       ctx.beginPath();
       ctx.ellipse(x - 3, y - 1, 7.5, 5.5, -0.15, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#c5ced4';
+      ctx.fillStyle = isHot ? '#e6ad86' : isCold ? '#e8f4fa' : '#c5ced4';
       ctx.beginPath();
       ctx.ellipse(x - 5, y - 3, 3.5, 2, -0.2, 0, Math.PI * 2);
       ctx.fill();
     } else if (node.type === RESOURCE.BERRY) {
-      ctx.fillStyle = '#3c703b';
+      ctx.fillStyle = isCold ? '#346158' : '#3c703b';
       ctx.beginPath();
       ctx.arc(x, y + 1, 9.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#53944c';
+      ctx.fillStyle = isCold ? '#487f73' : '#53944c';
       ctx.beginPath();
       ctx.arc(x - 2 + sway * 0.4, y - 1, 7.2, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#eb5d6c';
+      ctx.fillStyle = isHot ? '#f59f3d' : isCold ? '#7ad2ff' : '#eb5d6c';
       for (const [bx, by] of [[-4, -2], [3, -1], [0, 4], [4, 4]]) {
         ctx.beginPath();
         ctx.arc(x + bx + sway * 0.3, y + by, 2.7, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.fillStyle = '#ffd1d6';
+      ctx.fillStyle = isHot ? '#ffe8b8' : isCold ? '#e0f7ff' : '#ffd1d6';
       ctx.beginPath();
       ctx.arc(x - 4.7, y - 3, 0.9, 0, Math.PI * 2);
       ctx.fill();
     } else if (node.type === RESOURCE.FIBER) {
-      ctx.strokeStyle = '#9fd175';
+      ctx.strokeStyle = isHot ? '#74a875' : isBog ? '#6c9c72' : '#9fd175';
       ctx.lineWidth = 2.6;
       ctx.lineCap = 'round';
       for (const ang of [-0.55, -0.2, 0.15, 0.5]) {
@@ -171,10 +233,15 @@ export function createOverworldRenderer() {
         ctx.quadraticCurveTo(x + ang * 11 + sway, y - 1, x + ang * 15 + sway * 1.2, y - 8);
         ctx.stroke();
       }
-      ctx.fillStyle = '#f2e8b3';
-      ctx.beginPath();
-      ctx.arc(x + sway, y - 6, 2.3, 0, Math.PI * 2);
-      ctx.fill();
+      if (isBog) {
+        ctx.fillStyle = '#734d34';
+        ctx.fillRect(x - 2 + sway * 0.6, y - 10, 4, 7);
+      } else {
+        ctx.fillStyle = isHot ? '#ffd280' : '#f2e8b3';
+        ctx.beginPath();
+        ctx.arc(x + sway, y - 6, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (node.type === RESOURCE.MOSS) {
       const glow = 0.55 + 0.3 * Math.sin(t * 3 + node.tx);
       ctx.fillStyle = `rgba(74, 219, 198, ${0.22 * glow})`;
@@ -442,6 +509,93 @@ export function createOverworldRenderer() {
     ctx.fillText(label, x, y - 25.5);
   }
 
+  function drawPortal(ctx, portal, state, t) {
+    const x = (portal.tx + 0.5) * OW_TILE;
+    const y = (portal.ty + 0.5) * OW_TILE;
+    const active = Boolean(portal.repaired);
+    const pulse = 0.8 + 0.2 * Math.sin(t * 3.8 + portal.tx);
+
+    // Ground shadow & rune pedestal
+    ctx.fillStyle = 'rgba(18, 22, 20, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 11, 24, 9.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = active ? '#66757f' : '#585f66';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 6, 21, 8.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (active) {
+      const r = 34 * pulse;
+      if (portalGlowSprite) {
+        ctx.drawImage(portalGlowSprite, x - r, y - 4 - r, r * 2, r * 2);
+      } else {
+        const aura = ctx.createRadialGradient(x, y - 4, 4, x, y - 4, r);
+        aura.addColorStop(0, 'rgba(94, 242, 219, 0.45)');
+        aura.addColorStop(0.6, 'rgba(255, 224, 122, 0.16)');
+        aura.addColorStop(1, 'rgba(94, 242, 219, 0)');
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(x, y - 4, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Twin stone arch pillars
+    ctx.fillStyle = active ? '#8798a3' : '#6c7379';
+    ctx.beginPath();
+    ctx.arc(x, y - 4, 20, Math.PI, 0, false);
+    ctx.lineTo(x + 20, y + 8);
+    ctx.lineTo(x + 12, y + 8);
+    ctx.lineTo(x + 12, y - 4);
+    ctx.arc(x, y - 4, 12, 0, Math.PI, true);
+    ctx.lineTo(x - 12, y + 8);
+    ctx.lineTo(x - 20, y + 8);
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner portal core (swirling teal/gold vortex when repaired, cracked dark stone when dormant)
+    ctx.fillStyle = active ? '#28b8b0' : '#252c33';
+    ctx.beginPath();
+    ctx.ellipse(x, y - 2, 11.5, 13.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (active) {
+      ctx.fillStyle = '#7bf5e4';
+      ctx.beginPath();
+      ctx.ellipse(x, y - 2, 7.5 * pulse, 9.5 * pulse, t * 0.9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff5bd';
+      ctx.beginPath();
+      ctx.arc(x + Math.cos(t * 2.6) * 2, y - 2 + Math.sin(t * 2.6) * 2, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Dormant amber crack hints
+      ctx.strokeStyle = 'rgba(240, 168, 63, 0.5)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(x - 5, y - 9);
+      ctx.lineTo(x + 1, y - 1);
+      ctx.lineTo(x - 3, y + 6);
+      ctx.stroke();
+    }
+
+    // Compact destination badge above arch
+    const targetName = ISLAND_DEFS[portal.targetIslandId]?.shortName || 'Portal';
+    const badgeText = active ? `→ ${targetName}` : 'Repair';
+    ctx.font = '800 9px "Nunito", system-ui, sans-serif';
+    const badgeW = Math.max(42, ctx.measureText(badgeText).width + 14);
+    ctx.fillStyle = 'rgba(18, 24, 22, 0.86)';
+    ctx.beginPath();
+    ctx.roundRect(x - badgeW / 2, y - 36, badgeW, 14, 7);
+    ctx.fill();
+    ctx.fillStyle = active ? '#7bf5e4' : '#ffcf70';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(badgeText, x, y - 29);
+  }
+
   function drawWisp(ctx, ws, t) {
     const bob = Math.sin(t * 4.2 + ws.phase) * 4;
     const x = ws.x;
@@ -564,7 +718,7 @@ export function createOverworldRenderer() {
     const targetX = isTitle ? (world.spawn.tx + 0.5) * OW_TILE + Math.sin(t * 0.22) * 90 : state.player.x;
     const targetY = isTitle ? (world.spawn.ty + 0.5) * OW_TILE + Math.cos(t * 0.18) * 65 : state.player.y;
 
-    if (!camInit) {
+    if (!camInit || Math.hypot(targetX - camX, targetY - camY) > 360) {
       camX = targetX;
       camY = targetY;
       camInit = true;
@@ -604,6 +758,14 @@ export function createOverworldRenderer() {
             ctx.fillStyle = 'rgba(220, 246, 255, 0.25)';
             ctx.fillRect(px + 6 + wave * 3, py + 12, 12, 2.5);
           }
+        } else if (b === BIOME.HOT_SPRING) {
+          const steam = (t * 14 + tx * 9 + ty * 13) % 24;
+          ctx.fillStyle = 'rgba(218, 255, 250, 0.34)';
+          ctx.fillRect(px + 7 + Math.sin(t * 2 + tx) * 3, py + 14, 14, 2.5);
+          ctx.fillStyle = `rgba(240, 255, 252, ${Math.max(0, 0.32 - steam * 0.013)})`;
+          ctx.beginPath();
+          ctx.arc(px + 16 + Math.sin(t * 1.8 + ty) * 4, py + 24 - steam, 4.5, 0, Math.PI * 2);
+          ctx.fill();
         } else if (b === BIOME.WIND_CHASM) {
           const off = (t * 26 + tx * 13 + ty * 17) % OW_TILE;
           ctx.strokeStyle = 'rgba(186, 236, 255, 0.45)';
@@ -621,6 +783,25 @@ export function createOverworldRenderer() {
           ctx.beginPath();
           ctx.arc(px + 12, py + 16, 2, 0, Math.PI * 2);
           ctx.arc(px + 19, py + 11, 1.7, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (b === BIOME.DUNES && (world.tileVar[idx] & 7) === 2) {
+          ctx.fillStyle = 'rgba(255, 242, 196, 0.32)';
+          ctx.fillRect(px + 4, py + 11, 18, 2);
+          ctx.fillRect(px + 10, py + 21, 16, 2);
+        } else if (b === BIOME.CANYON && (world.tileVar[idx] & 3) === 1) {
+          ctx.fillStyle = 'rgba(130, 58, 32, 0.24)';
+          ctx.fillRect(px + 2, py + 8, 26, 3);
+          ctx.fillRect(px + 6, py + 22, 20, 2.5);
+        } else if (b === BIOME.TUNDRA && (world.tileVar[idx] & 15) === 4) {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+          ctx.beginPath();
+          ctx.arc(px + 10, py + 14, 2, 0, Math.PI * 2);
+          ctx.arc(px + 22, py + 20, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (b === BIOME.MIST_BOG && (world.tileVar[idx] & 7) === 5) {
+          ctx.fillStyle = 'rgba(92, 152, 148, 0.34)';
+          ctx.beginPath();
+          ctx.ellipse(px + 16, py + 17, 9, 4.5, 0, 0, Math.PI * 2);
           ctx.fill();
         }
 
@@ -821,17 +1002,24 @@ export function createOverworldRenderer() {
         pushDraw(ws.y + 2, 4, ws);
       }
     }
+    if (world.portals) {
+      for (const pt of world.portals) {
+        if (pt.tx < minTx - 2 || pt.tx > maxTx + 2 || pt.ty < minTy - 2 || pt.ty > maxTy + 2) continue;
+        pushDraw((pt.ty + 0.5) * OW_TILE + 2, 6, pt);
+      }
+    }
     if (!isTitle) {
       pushDraw(state.player.y + 4, 5, null);
     }
     drawList.sort(compareDrawY);
     for (let i = 0; i < drawList.length; i++) {
       const it = drawList[i];
-      if (it.kind === 0) drawResourceNode(ctx, it.ref, t);
+      if (it.kind === 0) drawResourceNode(ctx, it.ref, t, world.tiles[tileIndex(it.ref.tx, it.ref.ty, size)]);
       else if (it.kind === 1) drawStructure(ctx, it.ref, state.hearthLevel, t);
       else if (it.kind === 2) drawEntrance(ctx, it.ref, state, t);
       else if (it.kind === 3) drawShrineStone(ctx, it.ref, it.ref2, t);
       else if (it.kind === 4) drawWisp(ctx, it.ref, t);
+      else if (it.kind === 6) drawPortal(ctx, it.ref, state, t);
       else drawPlayer(ctx, state, t);
     }
 
@@ -852,6 +1040,27 @@ export function createOverworldRenderer() {
         ctx.moveTo(px - wx * 22, py - wy * 22);
         ctx.lineTo(px + wx * 22, py + wy * 22);
         ctx.stroke();
+      }
+    }
+
+    // 6c. Lightweight island climate atmosphere (snow flecks on cold islands, warm dust motes on hot islands)
+    if (world.climate === 'cold') {
+      ctx.fillStyle = 'rgba(240, 250, 255, 0.55)';
+      for (let i = 0; i < 20; i++) {
+        const px = (((i * 131 + t * (16 + (i % 3) * 6) + Math.sin(t * 1.4 + i) * 18) % width) + width) % width;
+        const py = (((i * 97 + t * (34 + (i % 4) * 9)) % height) + height) % height;
+        ctx.beginPath();
+        ctx.arc(px, py, 1.5 + (i % 2) * 0.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (world.climate === 'hot') {
+      ctx.fillStyle = 'rgba(255, 224, 152, 0.24)';
+      for (let i = 0; i < 14; i++) {
+        const px = (((i * 157 + t * (28 + (i % 3) * 10)) % width) + width) % width;
+        const py = (((i * 109 + Math.sin(t * 1.1 + i) * 14) % height) + height) % height;
+        ctx.beginPath();
+        ctx.arc(px, py, 1.8 + (i % 2) * 0.8, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
 
@@ -904,6 +1113,11 @@ export function createOverworldRenderer() {
         }
         for (const ent of world.entrances) {
           punchLight((ent.tx + 0.5) * OW_TILE, (ent.ty + 0.5) * OW_TILE, 86);
+        }
+        if (world.portals) {
+          for (const pt of world.portals) {
+            punchLight((pt.tx + 0.5) * OW_TILE, (pt.ty + 0.5) * OW_TILE, pt.repaired ? 148 : 88);
+          }
         }
         if (world.shrines) {
           for (const sh of world.shrines) {

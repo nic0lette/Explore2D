@@ -13,7 +13,14 @@ const MAP_COLORS = {
   [BIOME.HIGHLANDS]: '#9da394',
   [BIOME.DRIFT_ISLES]: '#b3d1a3',
   [BIOME.CLIFF_LEDGE]: '#bfa984',
-  [BIOME.WIND_CHASM]: '#4a7085'
+  [BIOME.WIND_CHASM]: '#4a7085',
+  [BIOME.DUNES]: '#d9b56c',
+  [BIOME.CANYON]: '#c27955',
+  [BIOME.OASIS]: '#6fb565',
+  [BIOME.TUNDRA]: '#d4e2ea',
+  [BIOME.TAIGA]: '#5b7f76',
+  [BIOME.MIST_BOG]: '#5e7e68',
+  [BIOME.HOT_SPRING]: '#62c8c9'
 };
 
 const FOG_RGB = [27, 36, 44];
@@ -196,6 +203,26 @@ export function renderWorldMap(ctx, sizePx, state, showAllEntrances = false) {
     ctx.lineWidth = stars >= 3 ? 1.5 : 1;
     ctx.stroke();
     ctx.globalAlpha = 1;
+  }
+
+  // Draw Ancient Portals (glowing teal/gold ring when active, muted stone ring when dormant)
+  if (world.portals) {
+    for (const pt of world.portals) {
+      const disc = world.discovered[tileIndex(pt.tx, pt.ty, size)];
+      if (!disc && !showAllEntrances) continue;
+      const ptx = (pt.tx + 0.5) * scale;
+      const pty = (pt.ty + 0.5) * scale;
+      const r = Math.max(3.2, scale * 1.5);
+      ctx.globalAlpha = disc ? 1 : 0.6;
+      ctx.fillStyle = pt.repaired ? '#5ef2db' : '#7b8794';
+      ctx.beginPath();
+      ctx.arc(ptx, pty, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = pt.repaired ? '#ffe07a' : '#253038';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
   }
 
   // Player dot

@@ -1,4 +1,4 @@
-const SW_VERSION = new URL(self.location.href).searchParams.get('v') || 'v12';
+const SW_VERSION = new URL(self.location.href).searchParams.get('v') || 'v13';
 const CACHE_NAME = `explore2d-${SW_VERSION}`;
 
 const PRECACHE_ASSETS = [
@@ -15,6 +15,7 @@ const PRECACHE_ASSETS = [
   './src/core/constants.js',
   './src/core/recipes.js',
   './src/core/worldGen.js',
+  './src/core/islands.js',
   './src/core/overworldSim.js',
   './src/core/driftDungeon.js',
   './src/core/gameState.js',
