@@ -56,6 +56,7 @@ export function isNearLitFire(world, px, py, hearthLevelOrRadius = null) {
 }
 
 export function revealFog(world, tx, ty, radius = OW_PLAYER.DISCOVER_RADIUS) {
+  const size = world.size || WORLD_SIZE;
   const r2 = radius * radius;
   const rCeil = Math.ceil(radius);
   for (let oy = -rCeil; oy <= rCeil; oy++) {
@@ -63,21 +64,27 @@ export function revealFog(world, tx, ty, radius = OW_PLAYER.DISCOVER_RADIUS) {
       if (ox * ox + oy * oy > r2) continue;
       const nx = tx + ox;
       const ny = ty + oy;
-      if (inBounds(nx, ny)) {
-        world.discovered[tileIndex(nx, ny)] = 1;
+      if (inBounds(nx, ny, size)) {
+        const idx = tileIndex(nx, ny, size);
+        if (world.discovered[idx] === 0) {
+          world.discovered[idx] = 1;
+          if (world.dirtyMapTiles) world.dirtyMapTiles.push(idx);
+        }
       }
     }
   }
 }
 
 export function getBiomeAt(world, px, py) {
+  const size = world.size || WORLD_SIZE;
   const tx = Math.floor(px / OW_TILE);
   const ty = Math.floor(py / OW_TILE);
-  if (!inBounds(tx, ty)) return BIOME.CHASM;
-  return world.tiles[tileIndex(tx, ty)];
+  if (!inBounds(tx, ty, size)) return BIOME.CHASM;
+  return world.tiles[tileIndex(tx, ty, size)];
 }
 
 export function canStandAtWorldPos(world, px, py, radius, gear) {
+  const size = world.size || WORLD_SIZE;
   const minTx = Math.floor((px - radius) / OW_TILE);
   const maxTx = Math.floor((px + radius) / OW_TILE);
   const minTy = Math.floor((py - radius) / OW_TILE);
@@ -85,8 +92,8 @@ export function canStandAtWorldPos(world, px, py, radius, gear) {
 
   for (let ty = minTy; ty <= maxTy; ty++) {
     for (let tx = minTx; tx <= maxTx; tx++) {
-      if (!inBounds(tx, ty)) return false;
-      const idx = tileIndex(tx, ty);
+      if (!inBounds(tx, ty, size)) return false;
+      const idx = tileIndex(tx, ty, size);
       const biome = world.tiles[idx];
       if (!isPassableOverworld(biome, world.bridgeTiles.has(idx), gear)) {
         // Circle vs tile rect check for crisp sliding
@@ -130,6 +137,7 @@ export function gatherNode(state, node, events = [], { fromDash = false } = {}) 
   const ny = (node.ty + 0.5) * OW_TILE;
   node.depleted = true;
   node.regrowTimer = SURVIVAL.RESOURCE_REGROW_SEC;
+  if (state.world.depletedNodes) state.world.depletedNodes.add(node);
 
   let totalAmount = node.amount;
   const inBeam = isInsideSunbeam(state, nx, ny);
@@ -222,14 +230,15 @@ export function findNearestInteractable(state) {
 
   let bestNode = null;
   let bestNodeDist = maxR;
+  const size = world.size || WORLD_SIZE;
   const ptx = Math.floor(px / OW_TILE);
   const pty = Math.floor(py / OW_TILE);
   for (let oy = -2; oy <= 2; oy++) {
     for (let ox = -2; ox <= 2; ox++) {
       const tx = ptx + ox;
       const ty = pty + oy;
-      if (!inBounds(tx, ty)) continue;
-      const node = world.nodeAt.get(tileIndex(tx, ty));
+      if (!inBounds(tx, ty, size)) continue;
+      const node = world.nodeAt.get(tileIndex(tx, ty, size));
       if (!node || node.depleted) continue;
       const nx = (node.tx + 0.5) * OW_TILE;
       const ny = (node.ty + 0.5) * OW_TILE;
@@ -280,11 +289,12 @@ export function findNearestInteractable(state) {
 
 export function getPlacementTile(state, structureType) {
   const { world, player } = state;
+  const size = world.size || WORLD_SIZE;
   const fx = player.x + player.faceX * OW_TILE * 1.15;
   const fy = player.y + player.faceY * OW_TILE * 1.15;
-  const tx = Math.max(1, Math.min(WORLD_SIZE - 2, Math.floor(fx / OW_TILE)));
-  const ty = Math.max(1, Math.min(WORLD_SIZE - 2, Math.floor(fy / OW_TILE)));
-  const idx = tileIndex(tx, ty);
+  const tx = Math.max(1, Math.min(size - 2, Math.floor(fx / OW_TILE)));
+  const ty = Math.max(1, Math.min(size - 2, Math.floor(fy / OW_TILE)));
+  const idx = tileIndex(tx, ty, size);
   const biome = world.tiles[idx];
 
   let valid = false;
@@ -298,8 +308,8 @@ export function getPlacementTile(state, structureType) {
         for (let ox = -2; ox <= 2; ox++) {
           const cx = ptx + ox;
           const cy = pty + oy;
-          if (!inBounds(cx, cy)) continue;
-          const cIdx = tileIndex(cx, cy);
+          if (!inBounds(cx, cy, size)) continue;
+          const cIdx = tileIndex(cx, cy, size);
           const cb = world.tiles[cIdx];
           if ((cb === BIOME.WATER || cb === BIOME.CHASM) && !world.bridgeTiles.has(cIdx)) {
             const d = Math.hypot(cx + 0.5 - player.x / OW_TILE, cy + 0.5 - player.y / OW_TILE);
@@ -412,6 +422,7 @@ function updateWeather(state, dt, phase, events) {
 
   // Start a phase-appropriate dynamic sky event!
   if (phase === 'night') {
+    const size = state.world.size || WORLD_SIZE;
     w.type = WEATHER_TYPES.STARFALL;
     w.timer = 52;
     w.starfalls = [];
@@ -422,8 +433,8 @@ function updateWeather(state, dt, phase, events) {
         const dTiles = 6 + rng() * 14;
         const tx = Math.round(state.player.x / OW_TILE + Math.cos(ang) * dTiles);
         const ty = Math.round(state.player.y / OW_TILE + Math.sin(ang) * dTiles);
-        if (!inBounds(tx, ty)) continue;
-        const idx = tileIndex(tx, ty);
+        if (!inBounds(tx, ty, size)) continue;
+        const idx = tileIndex(tx, ty, size);
         if (!isPassableOverworld(state.world.tiles[idx], state.world.bridgeTiles.has(idx), state.gear)) continue;
         w.starfalls.push({
           id: `sf-${state.day}-${i}`,
@@ -439,14 +450,15 @@ function updateWeather(state, dt, phase, events) {
     }
     events.push({ type: 'weather_change', weather: WEATHER_TYPES.STARFALL });
   } else if (phase === 'dusk') {
+    const size = state.world.size || WORLD_SIZE;
     w.type = WEATHER_TYPES.FIREFLIES;
     w.timer = 42;
     if (state.world.wisps) {
       for (let i = 0; i < 6; i++) {
         const ang = (i / 6) * Math.PI * 2 + rng() * 0.4;
         const d = 110 + rng() * 180;
-        const wx = Math.max(OW_TILE * 3, Math.min((WORLD_SIZE - 3) * OW_TILE, state.player.x + Math.cos(ang) * d));
-        const wy = Math.max(OW_TILE * 3, Math.min((WORLD_SIZE - 3) * OW_TILE, state.player.y + Math.sin(ang) * d));
+        const wx = Math.max(OW_TILE * 3, Math.min((size - 3) * OW_TILE, state.player.x + Math.cos(ang) * d));
+        const wy = Math.max(OW_TILE * 3, Math.min((size - 3) * OW_TILE, state.player.y + Math.sin(ang) * d));
         state.world.wisps.push({
           id: `temp-wisp-${state.day}-${i}`,
           kind: 'ember',
@@ -508,13 +520,28 @@ export function stepOverworld(state, dt, input = {}, events = []) {
     }
   }
 
-  // Update resource regrowth
-  for (const n of world.nodes) {
-    if (n.depleted) {
+  // Update resource regrowth (active-set only for O(depleted) 60Hz cost)
+  if (world.depletedNodes) {
+    for (const n of world.depletedNodes) {
+      if (!n.depleted) {
+        world.depletedNodes.delete(n);
+        continue;
+      }
       n.regrowTimer -= dt;
       if (n.regrowTimer <= 0) {
         n.depleted = false;
         n.regrowTimer = 0;
+        world.depletedNodes.delete(n);
+      }
+    }
+  } else {
+    for (const n of world.nodes) {
+      if (n.depleted) {
+        n.regrowTimer -= dt;
+        if (n.regrowTimer <= 0) {
+          n.depleted = false;
+          n.regrowTimer = 0;
+        }
       }
     }
   }
@@ -666,8 +693,9 @@ export function stepOverworld(state, dt, input = {}, events = []) {
         player.y = nextY;
       }
 
-      player.x = Math.max(OW_TILE * 1.5, Math.min((WORLD_SIZE - 1.5) * OW_TILE, player.x));
-      player.y = Math.max(OW_TILE * 1.5, Math.min((WORLD_SIZE - 1.5) * OW_TILE, player.y));
+      const size = world.size || WORLD_SIZE;
+      player.x = Math.max(OW_TILE * 1.5, Math.min((size - 1.5) * OW_TILE, player.x));
+      player.y = Math.max(OW_TILE * 1.5, Math.min((size - 1.5) * OW_TILE, player.y));
 
       const ntx = Math.floor(player.x / OW_TILE);
       const nty = Math.floor(player.y / OW_TILE);
@@ -685,8 +713,8 @@ export function stepOverworld(state, dt, input = {}, events = []) {
           for (let ox = -1; ox <= 1; ox++) {
             const tx = ntx + ox;
             const ty = nty + oy;
-            if (!inBounds(tx, ty)) continue;
-            const node = world.nodeAt.get(tileIndex(tx, ty));
+            if (!inBounds(tx, ty, size)) continue;
+            const node = world.nodeAt.get(tileIndex(tx, ty, size));
             if (!node || node.depleted) continue;
             const nx = (node.tx + 0.5) * OW_TILE;
             const ny = (node.ty + 0.5) * OW_TILE;

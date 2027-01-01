@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { generateDriftCave, stepDriftCave } from '../src/core/driftDungeon.js';
 import { createGameState, enterDungeonInstant, exitDungeonInstant, serializeState, deserializeState } from '../src/core/gameState.js';
-import { stepOverworld } from '../src/core/overworldSim.js';
-import { OW_PLAYER, OW_TILE } from '../src/core/constants.js';
+import { stepOverworld, gatherNode } from '../src/core/overworldSim.js';
+import { generateOverworld, getWorldReachabilityReport } from '../src/core/worldGen.js';
+import { OW_PLAYER, OW_TILE, SURVIVAL } from '../src/core/constants.js';
 
 let passed = 0;
 function test(name, fn) {
@@ -273,7 +274,13 @@ test('serializeState and deserializeState preserve progress accurately across re
   state.world.discovered[42] = 1;
   state.world.discovered[123] = 1;
 
-  const restored = deserializeState(serializeState(state));
+  const serialized = serializeState(state);
+  const parsed = JSON.parse(serialized);
+  assert.equal(typeof parsed.discoveredB64, 'string', 'Expected compact base64 fog-of-war bitset');
+  assert.equal(parsed.discoveredArr, undefined, 'Expected legacy discoveredArr to be omitted in new saves');
+  assert.equal(parsed.worldSize, state.world.size);
+
+  const restored = deserializeState(serialized);
   assert.ok(restored, 'Expected valid restored state');
   assert.equal(restored.seed, 'persist-check-9');
   assert.equal(restored.mode, 'explorer');
@@ -289,11 +296,48 @@ test('serializeState and deserializeState preserve progress accurately across re
   assert.ok(restored.clearedDungeons.has('t1-0'));
   assert.equal(restored.world.discovered[42], 1);
   assert.equal(restored.world.discovered[123], 1);
+  assert.equal(restored.world.mapFullDirty, true);
 
-  // Older saves referencing archived cave styles migrate cleanly to drift
-  const legacyRaw = JSON.stringify({ ...JSON.parse(serializeState(state)), caveStyle: 'dig' });
-  const migrated = deserializeState(legacyRaw);
+  // Older saves referencing archived cave styles and legacy discoveredArr migrate cleanly
+  const legacyObj = { ...parsed, caveStyle: 'dig', discoveredArr: [77, 199] };
+  delete legacyObj.discoveredB64;
+  const migrated = deserializeState(JSON.stringify(legacyObj));
   assert.equal(migrated.caveStyle, 'drift');
+  assert.equal(migrated.world.discovered[77], 1);
+  assert.equal(migrated.world.discovered[199], 1);
+});
+
+test('depletedNodes tracks gathered nodes and regrows them cleanly', () => {
+  const state = createGameState({ seed: 'regrow-set-check', mode: 'cozy' });
+  const node = state.world.nodes.find((n) => !n.depleted);
+  assert.ok(node, 'Expected at least one node');
+  assert.equal(state.world.depletedNodes.size, 0);
+
+  gatherNode(state, node, []);
+  assert.equal(node.depleted, true);
+  assert.ok(state.world.depletedNodes.has(node), 'Expected gathered node in depletedNodes set');
+
+  stepOverworld(state, SURVIVAL.RESOURCE_REGROW_SEC * 0.5, {});
+  assert.equal(node.depleted, true);
+  assert.equal(state.world.depletedNodes.size, 1);
+
+  stepOverworld(state, SURVIVAL.RESOURCE_REGROW_SEC * 0.6, {});
+  assert.equal(node.depleted, false);
+  assert.equal(node.regrowTimer, 0);
+  assert.equal(state.world.depletedNodes.size, 0);
+});
+
+test('generateOverworld scales cleanly to 160x160 with full reachability', () => {
+  const world = generateOverworld('scale-check-1', { size: 160 });
+  assert.equal(world.size, 160);
+  assert.equal(world.tiles.length, 160 * 160);
+  assert.equal(world.discovered.length, 160 * 160);
+  assert.equal(world.spawn.tx, 80);
+  assert.equal(world.spawn.ty, 80);
+
+  const report = getWorldReachabilityReport(world);
+  assert.equal(report.allEntrancesReachable, true, 'Expected all entrances reachable on 160x160 world');
+  assert.equal(report.allShrinesReachable, true, 'Expected all shrines reachable on 160x160 world');
 });
 
 console.log(`\nAll ${passed} cave tests passed!`);

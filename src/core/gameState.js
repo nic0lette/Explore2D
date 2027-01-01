@@ -25,12 +25,42 @@ import {
 } from './overworldSim.js';
 import { generateDriftCave, stepDriftCave } from './driftDungeon.js';
 
+function encodeBitsetBase64(flags) {
+  const len = flags.length;
+  const bytes = new Uint8Array((len + 7) >> 3);
+  for (let i = 0; i < len; i++) {
+    if (flags[i]) bytes[i >> 3] |= 1 << (i & 7);
+  }
+  let bin = '';
+  const chunk = 8192;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+function decodeBitsetBase64(b64, target) {
+  const bin = atob(b64);
+  const byteLen = bin.length;
+  const maxTiles = target.length;
+  for (let b = 0; b < byteLen; b++) {
+    const val = bin.charCodeAt(b);
+    if (val === 0) continue;
+    const base = b << 3;
+    for (let bit = 0; bit < 8; bit++) {
+      const idx = base + bit;
+      if (idx >= maxTiles) return;
+      if (val & (1 << bit)) target[idx] = 1;
+    }
+  }
+}
+
 export function normalizeCaveStyle() {
   return 'drift';
 }
 
-export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy' } = {}) {
-  const world = generateOverworld(seed);
+export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy', size } = {}) {
+  const world = generateOverworld(seed, size ? { size } : undefined);
   const startX = (world.spawn.tx + 0.5) * OW_TILE;
   const startY = (world.spawn.ty + 1.2) * OW_TILE;
 
@@ -370,8 +400,9 @@ export function placeStructure(state, structureType, events = []) {
   state.stats.structuresBuilt += 1;
 
   if (structureType === STRUCTURE.BRIDGE) {
-    const idx = tileIndex(spot.tx, spot.ty);
+    const idx = tileIndex(spot.tx, spot.ty, state.world.size);
     state.world.bridgeTiles.add(idx);
+    if (state.world.dirtyMapTiles) state.world.dirtyMapTiles.push(idx);
     events.push({ type: 'structure_placed', structureType, tx: spot.tx, ty: spot.ty });
     return { ok: true, tx: spot.tx, ty: spot.ty };
   }
@@ -442,13 +473,10 @@ export function stepGame(state, dt, input = {}) {
 
 export function serializeState(state) {
   const placedStructures = state.world.structures.filter((s) => s.id !== 'hearth-spawn');
-  const discoveredArr = [];
-  for (let i = 0; i < state.world.discovered.length; i++) {
-    if (state.world.discovered[i]) discoveredArr.push(i);
-  }
   return JSON.stringify({
     version: 1,
     seed: state.seed,
+    worldSize: state.world.size,
     mode: state.mode,
     caveStyle: 'drift',
     elapsedSec: state.elapsedSec,
@@ -474,7 +502,7 @@ export function serializeState(state) {
     placedStructures,
     bridgeTiles: Array.from(state.world.bridgeTiles),
     droppedSatchels: state.world.droppedSatchels,
-    discoveredArr,
+    discoveredB64: encodeBitsetBase64(state.world.discovered),
     stats: state.stats
   });
 }
@@ -483,7 +511,8 @@ export function deserializeState(rawJson) {
   try {
     const data = JSON.parse(rawJson);
     if (!data || data.version !== 1 || !data.seed) return null;
-    const state = createGameState({ seed: data.seed, mode: data.mode || 'cozy' });
+    const size = Number.isInteger(data.worldSize) && data.worldSize >= 64 ? data.worldSize : undefined;
+    const state = createGameState({ seed: data.seed, mode: data.mode || 'cozy', size });
     state.elapsedSec = Number(data.elapsedSec) || 0;
     state.day = Number(data.day) || 1;
     state.timeOfDay = typeof data.timeOfDay === 'number' ? data.timeOfDay : SURVIVAL.START_TIME_OF_DAY;
@@ -535,11 +564,15 @@ export function deserializeState(rawJson) {
     if (Array.isArray(data.droppedSatchels)) {
       state.world.droppedSatchels = data.droppedSatchels;
     }
-    if (Array.isArray(data.discoveredArr)) {
+    if (typeof data.discoveredB64 === 'string') {
+      decodeBitsetBase64(data.discoveredB64, state.world.discovered);
+    } else if (Array.isArray(data.discoveredArr)) {
       for (const i of data.discoveredArr) {
         if (i >= 0 && i < state.world.discovered.length) state.world.discovered[i] = 1;
       }
     }
+    state.world.mapFullDirty = true;
+    if (state.world.dirtyMapTiles) state.world.dirtyMapTiles.length = 0;
     if (data.stats) {
       state.stats = { ...state.stats, ...data.stats };
     }

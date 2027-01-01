@@ -29,13 +29,72 @@ const BIOME_PALETTE = {
   [BIOME.WIND_CHASM]: ['#3c5a6b', '#436375', '#375262']
 };
 
+function makeRadialSprite(pxSize, stops) {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = pxSize;
+  c.height = pxSize;
+  const gctx = c.getContext('2d');
+  const r = pxSize / 2;
+  const g = gctx.createRadialGradient(r, r, 0, r, r, r);
+  for (let i = 0; i < stops.length; i++) {
+    g.addColorStop(stops[i][0], stops[i][1]);
+  }
+  gctx.fillStyle = g;
+  gctx.fillRect(0, 0, pxSize, pxSize);
+  return c;
+}
+
+function compareDrawY(a, b) {
+  return a.y - b.y;
+}
+
 export function createOverworldRenderer() {
   const lightCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
   const lightCtx = lightCanvas ? lightCanvas.getContext('2d') : null;
+  const lightMaskSprite = makeRadialSprite(64, [
+    [0, 'rgba(0,0,0,1)'],
+    [0.15, 'rgba(0,0,0,1)'],
+    [1, 'rgba(0,0,0,0)']
+  ]);
+  const fireGlowWarmSprite = makeRadialSprite(64, [
+    [0, 'rgba(255, 196, 102, 0.34)'],
+    [0.55, 'rgba(255, 148, 66, 0.12)'],
+    [1, 'rgba(255, 148, 66, 0)']
+  ]);
+  const fireGlowLv4Sprite = makeRadialSprite(64, [
+    [0, 'rgba(130, 245, 224, 0.30)'],
+    [0.55, 'rgba(255, 214, 108, 0.18)'],
+    [1, 'rgba(255, 148, 66, 0)']
+  ]);
+  const sunbeamSprite = makeRadialSprite(64, [
+    [0, 'rgba(255, 242, 160, 0.34)'],
+    [0.12, 'rgba(255, 242, 160, 0.34)'],
+    [1, 'rgba(255, 232, 130, 0)']
+  ]);
+  let chillGrad = null;
+  let chillGradW = 0;
+  let chillGradH = 0;
   let camX = 0;
   let camY = 0;
   let camInit = false;
-  const drawList = []; // reused flat array of { y, kind, ref } (zero per-frame closures)
+  const drawList = []; // reused flat array sorted by y
+  const drawPool = []; // reusable entry objects (zero per-frame allocations)
+  let drawPoolCount = 0;
+
+  function pushDraw(y, kind, ref, ref2 = null) {
+    let it = drawPool[drawPoolCount];
+    if (!it) {
+      it = { y: 0, kind: 0, ref: null, ref2: null };
+      drawPool.push(it);
+    }
+    drawPoolCount++;
+    it.y = y;
+    it.kind = kind;
+    it.ref = ref;
+    it.ref2 = ref2;
+    drawList.push(it);
+  }
 
   function drawResourceNode(ctx, node, t) {
     const x = (node.tx + 0.5) * OW_TILE;
@@ -166,14 +225,19 @@ export function createOverworldRenderer() {
       const flick = 0.92 + 0.1 * Math.sin(t * 9 + st.tx);
       const auraR = (isHearth ? 58 + lvl * 18 : 50) * flick;
 
-      const grad = ctx.createRadialGradient(x, y, 4, x, y, auraR);
-      grad.addColorStop(0, lvl >= 4 ? 'rgba(130, 245, 224, 0.30)' : 'rgba(255, 196, 102, 0.34)');
-      grad.addColorStop(0.55, lvl >= 4 ? 'rgba(255, 214, 108, 0.18)' : 'rgba(255, 148, 66, 0.12)');
-      grad.addColorStop(1, 'rgba(255, 148, 66, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(x, y, auraR, 0, Math.PI * 2);
-      ctx.fill();
+      const glowSprite = lvl >= 4 ? fireGlowLv4Sprite : fireGlowWarmSprite;
+      if (glowSprite) {
+        ctx.drawImage(glowSprite, x - auraR, y - auraR, auraR * 2, auraR * 2);
+      } else {
+        const grad = ctx.createRadialGradient(x, y, 4, x, y, auraR);
+        grad.addColorStop(0, lvl >= 4 ? 'rgba(130, 245, 224, 0.30)' : 'rgba(255, 196, 102, 0.34)');
+        grad.addColorStop(0.55, lvl >= 4 ? 'rgba(255, 214, 108, 0.18)' : 'rgba(255, 148, 66, 0.12)');
+        grad.addColorStop(1, 'rgba(255, 148, 66, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(x, y, auraR, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       // Lv 2+ glowing ember rune ring
       if (isHearth && lvl >= 2) {
@@ -292,8 +356,7 @@ export function createOverworldRenderer() {
     }
   }
 
-  function drawShrineStone(ctx, ref, t) {
-    const { stone, shrine } = ref;
+  function drawShrineStone(ctx, stone, shrine, t) {
     const x = (stone.tx + 0.5) * OW_TILE;
     const y = (stone.ty + 0.5) * OW_TILE;
     const lit = stone.lit || shrine.solved;
@@ -497,6 +560,7 @@ export function createOverworldRenderer() {
 
   function render(ctx, width, height, state, particles, t, isTitle = false) {
     const world = state.world;
+    const size = world.size || WORLD_SIZE;
     const targetX = isTitle ? (world.spawn.tx + 0.5) * OW_TILE + Math.sin(t * 0.22) * 90 : state.player.x;
     const targetY = isTitle ? (world.spawn.ty + 0.5) * OW_TILE + Math.cos(t * 0.18) * 65 : state.player.y;
 
@@ -512,9 +576,9 @@ export function createOverworldRenderer() {
     const halfW = width / 2;
     const halfH = height / 2;
     const minTx = Math.max(0, Math.floor((camX - halfW) / OW_TILE) - 1);
-    const maxTx = Math.min(WORLD_SIZE - 1, Math.ceil((camX + halfW) / OW_TILE) + 1);
+    const maxTx = Math.min(size - 1, Math.ceil((camX + halfW) / OW_TILE) + 1);
     const minTy = Math.max(0, Math.floor((camY - halfH) / OW_TILE) - 1);
-    const maxTy = Math.min(WORLD_SIZE - 1, Math.ceil((camY + halfH) / OW_TILE) + 1);
+    const maxTy = Math.min(size - 1, Math.ceil((camY + halfH) / OW_TILE) + 1);
 
     ctx.fillStyle = '#232f39';
     ctx.fillRect(0, 0, width, height);
@@ -525,7 +589,7 @@ export function createOverworldRenderer() {
     // 1. Terrain tiles
     for (let ty = minTy; ty <= maxTy; ty++) {
       for (let tx = minTx; tx <= maxTx; tx++) {
-        const idx = tileIndex(tx, ty);
+        const idx = tileIndex(tx, ty, size);
         const b = world.tiles[idx];
         const v = world.tileVar[idx] % 3;
         const px = tx * OW_TILE;
@@ -578,13 +642,17 @@ export function createOverworldRenderer() {
     if (state.weather?.type === WEATHER_TYPES.SUNBEAM && state.weather.sunbeams) {
       for (const sb of state.weather.sunbeams) {
         if (Math.abs(sb.x - camX) > halfW + sb.r || Math.abs(sb.y - camY) > halfH + sb.r) continue;
-        const sg = ctx.createRadialGradient(sb.x, sb.y, sb.r * 0.12, sb.x, sb.y, sb.r);
-        sg.addColorStop(0, 'rgba(255, 242, 160, 0.34)');
-        sg.addColorStop(1, 'rgba(255, 232, 130, 0)');
-        ctx.fillStyle = sg;
-        ctx.beginPath();
-        ctx.arc(sb.x, sb.y, sb.r, 0, Math.PI * 2);
-        ctx.fill();
+        if (sunbeamSprite) {
+          ctx.drawImage(sunbeamSprite, sb.x - sb.r, sb.y - sb.r, sb.r * 2, sb.r * 2);
+        } else {
+          const sg = ctx.createRadialGradient(sb.x, sb.y, sb.r * 0.12, sb.x, sb.y, sb.r);
+          sg.addColorStop(0, 'rgba(255, 242, 160, 0.34)');
+          sg.addColorStop(1, 'rgba(255, 232, 130, 0)');
+          ctx.fillStyle = sg;
+          ctx.beginPath();
+          ctx.arc(sb.x, sb.y, sb.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
 
@@ -720,28 +788,29 @@ export function createOverworldRenderer() {
       }
     }
 
-    // 5. Depth-sorted entities using reused flat drawList (zero per-frame closures!)
+    // 5. Depth-sorted entities using pooled flat drawList (zero per-frame allocations!)
     drawList.length = 0;
+    drawPoolCount = 0;
     for (let ty = minTy; ty <= maxTy; ty++) {
       for (let tx = minTx; tx <= maxTx; tx++) {
-        if (!inBounds(tx, ty)) continue;
-        const n = world.nodeAt.get(tileIndex(tx, ty));
-        if (n) drawList.push({ y: (n.ty + 0.5) * OW_TILE, kind: 0, ref: n });
+        if (!inBounds(tx, ty, size)) continue;
+        const n = world.nodeAt.get(tileIndex(tx, ty, size));
+        if (n) pushDraw((n.ty + 0.5) * OW_TILE, 0, n);
       }
     }
     for (const st of world.structures) {
       if (st.tx < minTx - 2 || st.tx > maxTx + 2 || st.ty < minTy - 2 || st.ty > maxTy + 2) continue;
-      drawList.push({ y: (st.ty + 0.5) * OW_TILE, kind: 1, ref: st });
+      pushDraw((st.ty + 0.5) * OW_TILE, 1, st);
     }
     for (const ent of world.entrances) {
       if (ent.tx < minTx - 2 || ent.tx > maxTx + 2 || ent.ty < minTy - 2 || ent.ty > maxTy + 2) continue;
-      drawList.push({ y: (ent.ty + 0.5) * OW_TILE, kind: 2, ref: ent });
+      pushDraw((ent.ty + 0.5) * OW_TILE, 2, ent);
     }
     if (world.shrines) {
       for (const sh of world.shrines) {
         for (const stone of sh.stones) {
           if (stone.tx < minTx - 2 || stone.tx > maxTx + 2 || stone.ty < minTy - 2 || stone.ty > maxTy + 2) continue;
-          drawList.push({ y: (stone.ty + 0.5) * OW_TILE, kind: 3, ref: { stone, shrine: sh } });
+          pushDraw((stone.ty + 0.5) * OW_TILE, 3, stone, sh);
         }
       }
     }
@@ -749,19 +818,19 @@ export function createOverworldRenderer() {
       for (const ws of world.wisps) {
         if (ws.respawnTimer > 0) continue;
         if (Math.abs(ws.x - camX) > halfW + 40 || Math.abs(ws.y - camY) > halfH + 40) continue;
-        drawList.push({ y: ws.y + 2, kind: 4, ref: ws });
+        pushDraw(ws.y + 2, 4, ws);
       }
     }
     if (!isTitle) {
-      drawList.push({ y: state.player.y + 4, kind: 5, ref: null });
+      pushDraw(state.player.y + 4, 5, null);
     }
-    drawList.sort((a, b) => a.y - b.y);
+    drawList.sort(compareDrawY);
     for (let i = 0; i < drawList.length; i++) {
       const it = drawList[i];
       if (it.kind === 0) drawResourceNode(ctx, it.ref, t);
       else if (it.kind === 1) drawStructure(ctx, it.ref, state.hearthLevel, t);
       else if (it.kind === 2) drawEntrance(ctx, it.ref, state, t);
-      else if (it.kind === 3) drawShrineStone(ctx, it.ref, t);
+      else if (it.kind === 3) drawShrineStone(ctx, it.ref, it.ref2, t);
       else if (it.kind === 4) drawWisp(ctx, it.ref, t);
       else drawPlayer(ctx, state, t);
     }
@@ -816,13 +885,17 @@ export function createOverworldRenderer() {
           const sy = (wy - camY + halfH) * ls;
           const sr = rad * ls;
           if (sx < -sr || sy < -sr || sx > lw + sr || sy > lh + sr) return;
-          const g = lightCtx.createRadialGradient(sx, sy, sr * 0.15, sx, sy, sr);
-          g.addColorStop(0, 'rgba(0,0,0,1)');
-          g.addColorStop(1, 'rgba(0,0,0,0)');
-          lightCtx.fillStyle = g;
-          lightCtx.beginPath();
-          lightCtx.arc(sx, sy, sr, 0, Math.PI * 2);
-          lightCtx.fill();
+          if (lightMaskSprite) {
+            lightCtx.drawImage(lightMaskSprite, sx - sr, sy - sr, sr * 2, sr * 2);
+          } else {
+            const g = lightCtx.createRadialGradient(sx, sy, sr * 0.15, sx, sy, sr);
+            g.addColorStop(0, 'rgba(0,0,0,1)');
+            g.addColorStop(1, 'rgba(0,0,0,0)');
+            lightCtx.fillStyle = g;
+            lightCtx.beginPath();
+            lightCtx.arc(sx, sy, sr, 0, Math.PI * 2);
+            lightCtx.fill();
+          }
         };
 
         for (const st of world.structures) {
@@ -870,14 +943,20 @@ export function createOverworldRenderer() {
       }
     }
 
-    // Subtle chill vignette when warmth is low in Cozy mode
+    // Subtle chill vignette when warmth is low in Cozy mode (cached gradient)
     if (state.mode === 'cozy' && state.warmth < 35 && !isTitle) {
       const chill = (35 - state.warmth) / 35;
-      const g = ctx.createRadialGradient(halfW, halfH, Math.min(width, height) * 0.25, halfW, halfH, Math.max(width, height) * 0.7);
-      g.addColorStop(0, 'rgba(120, 190, 240, 0)');
-      g.addColorStop(1, `rgba(110, 185, 240, ${chill * 0.35})`);
-      ctx.fillStyle = g;
+      if (!chillGrad || chillGradW !== width || chillGradH !== height) {
+        chillGrad = ctx.createRadialGradient(halfW, halfH, Math.min(width, height) * 0.25, halfW, halfH, Math.max(width, height) * 0.7);
+        chillGrad.addColorStop(0, 'rgba(120, 190, 240, 0)');
+        chillGrad.addColorStop(1, 'rgba(110, 185, 240, 1)');
+        chillGradW = width;
+        chillGradH = height;
+      }
+      ctx.globalAlpha = chill * 0.35;
+      ctx.fillStyle = chillGrad;
       ctx.fillRect(0, 0, width, height);
+      ctx.globalAlpha = 1;
     }
   }
 

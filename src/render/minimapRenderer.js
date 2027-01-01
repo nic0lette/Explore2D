@@ -16,19 +16,121 @@ const MAP_COLORS = {
   [BIOME.WIND_CHASM]: '#4a7085'
 };
 
+const FOG_RGB = [27, 36, 44];
+const BRIDGE_RGB = [181, 132, 80];
+
+function hexToRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+const MAP_RGB = {};
+for (const [k, v] of Object.entries(MAP_COLORS)) {
+  MAP_RGB[k] = hexToRgb(v);
+}
+
+const mapCacheByWorld = new WeakMap();
+
+function setPixel(data, mapDim, px, py, rgb) {
+  const o = (py * mapDim + px) * 4;
+  data[o] = rgb[0];
+  data[o + 1] = rgb[1];
+  data[o + 2] = rgb[2];
+  data[o + 3] = 255;
+}
+
+function getOrUpdateTerrainCache(world, size) {
+  if (typeof document === 'undefined') return null;
+  const mapDim = Math.min(size, 256);
+  let cache = mapCacheByWorld.get(world);
+  let needsFull = false;
+
+  if (!cache || cache.worldSize !== size || cache.mapDim !== mapDim) {
+    const off = document.createElement('canvas');
+    off.width = mapDim;
+    off.height = mapDim;
+    const offCtx = off.getContext('2d');
+    const imgData = offCtx.createImageData(mapDim, mapDim);
+    cache = { canvas: off, ctx: offCtx, imgData, mapDim, worldSize: size };
+    mapCacheByWorld.set(world, cache);
+    needsFull = true;
+  } else if (world.mapFullDirty) {
+    needsFull = true;
+  }
+
+  const data = cache.imgData.data;
+
+  if (needsFull) {
+    for (let py = 0; py < mapDim; py++) {
+      const ty = mapDim === size ? py : Math.floor((py * size) / mapDim);
+      for (let px = 0; px < mapDim; px++) {
+        const tx = mapDim === size ? px : Math.floor((px * size) / mapDim);
+        const idx = tileIndex(tx, ty, size);
+        const rgb = !world.discovered[idx]
+          ? FOG_RGB
+          : world.bridgeTiles.has(idx)
+            ? BRIDGE_RGB
+            : (MAP_RGB[world.tiles[idx]] || FOG_RGB);
+        setPixel(data, mapDim, px, py, rgb);
+      }
+    }
+    cache.ctx.putImageData(cache.imgData, 0, 0);
+    world.mapFullDirty = false;
+    if (world.dirtyMapTiles) world.dirtyMapTiles.length = 0;
+  } else if (world.dirtyMapTiles && world.dirtyMapTiles.length > 0) {
+    let minPx = mapDim;
+    let minPy = mapDim;
+    let maxPx = -1;
+    let maxPy = -1;
+    const dirty = world.dirtyMapTiles;
+    for (let i = 0; i < dirty.length; i++) {
+      const idx = dirty[i];
+      if (idx < 0 || idx >= size * size) continue;
+      const ty = Math.floor(idx / size);
+      const tx = idx - ty * size;
+      const px = mapDim === size ? tx : Math.floor((tx * mapDim) / size);
+      const py = mapDim === size ? ty : Math.floor((ty * mapDim) / size);
+      const rgb = !world.discovered[idx]
+        ? FOG_RGB
+        : world.bridgeTiles.has(idx)
+          ? BRIDGE_RGB
+          : (MAP_RGB[world.tiles[idx]] || FOG_RGB);
+      setPixel(data, mapDim, px, py, rgb);
+      if (px < minPx) minPx = px;
+      if (py < minPy) minPy = py;
+      if (px > maxPx) maxPx = px;
+      if (py > maxPy) maxPy = py;
+    }
+    if (maxPx >= minPx && maxPy >= minPy) {
+      cache.ctx.putImageData(cache.imgData, 0, 0, minPx, minPy, maxPx - minPx + 1, maxPy - minPy + 1);
+    }
+    dirty.length = 0;
+  }
+
+  return cache;
+}
+
 export function renderWorldMap(ctx, sizePx, state, showAllEntrances = false) {
   const world = state.world;
-  const scale = sizePx / WORLD_SIZE;
+  const size = world.size || WORLD_SIZE;
+  const scale = sizePx / size;
 
-  ctx.fillStyle = '#1b242c';
-  ctx.fillRect(0, 0, sizePx, sizePx);
-
-  for (let ty = 0; ty < WORLD_SIZE; ty++) {
-    for (let tx = 0; tx < WORLD_SIZE; tx++) {
-      const idx = tileIndex(tx, ty);
-      if (!world.discovered[idx]) continue;
-      ctx.fillStyle = world.bridgeTiles.has(idx) ? '#b58450' : MAP_COLORS[world.tiles[idx]];
-      ctx.fillRect(tx * scale, ty * scale, scale + 0.35, scale + 0.35);
+  const cache = getOrUpdateTerrainCache(world, size);
+  if (cache) {
+    const prevSmooth = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(cache.canvas, 0, 0, sizePx, sizePx);
+    ctx.imageSmoothingEnabled = prevSmooth ?? true;
+  } else {
+    ctx.fillStyle = '#1b242c';
+    ctx.fillRect(0, 0, sizePx, sizePx);
+    for (let ty = 0; ty < size; ty++) {
+      for (let tx = 0; tx < size; tx++) {
+        const idx = tileIndex(tx, ty, size);
+        if (!world.discovered[idx]) continue;
+        ctx.fillStyle = world.bridgeTiles.has(idx) ? '#b58450' : MAP_COLORS[world.tiles[idx]];
+        ctx.fillRect(tx * scale, ty * scale, scale + 0.35, scale + 0.35);
+      }
     }
   }
 
@@ -43,7 +145,7 @@ export function renderWorldMap(ctx, sizePx, state, showAllEntrances = false) {
   // Draw Chime Shrines (diamond icon, bright gold when solved)
   if (world.shrines) {
     for (const sh of world.shrines) {
-      const disc = world.discovered[tileIndex(sh.tx, sh.ty)];
+      const disc = world.discovered[tileIndex(sh.tx, sh.ty, size)];
       if (!disc && !showAllEntrances) continue;
       const sx = (sh.tx + 0.5) * scale;
       const sy = (sh.ty + 0.5) * scale;
@@ -79,7 +181,7 @@ export function renderWorldMap(ctx, sizePx, state, showAllEntrances = false) {
 
   // Draw dungeon entrances (discovered, or all Tier 1-2 faintly as compass hints)
   for (const ent of world.entrances) {
-    const disc = world.discovered[tileIndex(ent.tx, ent.ty)];
+    const disc = world.discovered[tileIndex(ent.tx, ent.ty, size)];
     if (!disc && !showAllEntrances && ent.tier > 2) continue;
     const ex = (ent.tx + 0.5) * scale;
     const ey = (ent.ty + 0.5) * scale;

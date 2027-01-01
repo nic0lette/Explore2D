@@ -244,6 +244,10 @@ window.addEventListener('resize', handleViewportChange);
 window.addEventListener('orientationchange', handleViewportChange);
 window.visualViewport?.addEventListener('resize', handleViewportChange);
 window.visualViewport?.addEventListener('scroll', handleViewportChange);
+if (typeof ResizeObserver !== 'undefined') {
+  const ro = new ResizeObserver(() => syncCanvasSize());
+  ro.observe(canvas);
+}
 syncCanvasSize();
 
 // Prevent accidental iOS Safari pinch-zoom and double-tap zoom during gameplay
@@ -608,37 +612,81 @@ function hasCraftableUpgrade() {
   return false;
 }
 
+const hudCache = {
+  phase: '',
+  biome: '',
+  dungeonTitle: '',
+  dungeonHint: '',
+  statusText: '',
+  statusHidden: true,
+  pulseLabel: '',
+  cdPct: -1,
+  cooling: false,
+  warmthPct: -1,
+  energyPct: -1,
+  placementText: '',
+  actionHidden: true,
+  actionLabel: '',
+  eatHidden: true,
+  eatCount: '',
+  craftDotHidden: true
+};
+
 function syncHud(force = false) {
   if (isTitle) return;
 
   const phase = getDayPhase(state.timeOfDay);
-  phaseBadge.textContent = `Day ${state.day} · ${phase[0].toUpperCase() + phase.slice(1)}`;
+  const phaseStr = `Day ${state.day} · ${phase[0].toUpperCase() + phase.slice(1)}`;
+  if (force || phaseStr !== hudCache.phase) {
+    hudCache.phase = phaseStr;
+    phaseBadge.textContent = phaseStr;
+  }
 
   const inCave = state.scene === 'dungeon';
-  hud.classList.toggle('in-cave', inCave);
+  if (force || lastHudScene !== state.scene) {
+    hud.classList.toggle('in-cave', inCave);
+    btnPulse.classList.toggle('in-cave', inCave);
+    if (inCave) {
+      dungeonBanner.classList.remove('hidden');
+      minimapWrap.classList.add('hidden');
+      btnLeaveDungeon.classList.remove('hidden');
+    } else {
+      dungeonBanner.classList.add('hidden');
+      minimapWrap.classList.remove('hidden');
+      btnLeaveDungeon.classList.add('hidden');
+    }
+  }
 
   if (!inCave) {
     const b = getBiomeAt(state.world, state.player.x, state.player.y);
-    biomeLabel.textContent = BIOME_NAMES[b] || 'Wilderness';
-    dungeonBanner.classList.add('hidden');
-    minimapWrap.classList.remove('hidden');
-    btnLeaveDungeon.classList.add('hidden');
+    const bLabel = BIOME_NAMES[b] || 'Wilderness';
+    if (force || bLabel !== hudCache.biome) {
+      hudCache.biome = bLabel;
+      biomeLabel.textContent = bLabel;
+    }
   } else {
     const dg = state.activeDungeon;
-    biomeLabel.textContent = `Tier ${dg?.tier || 1} Vault`;
-    dungeonBanner.classList.remove('hidden');
-    dungeonTitle.textContent = dg ? `${dg.name}` : 'Vault';
-    if (dg?.relicCollected) {
-      dungeonHint.textContent = 'Portal open at bottom Vault!';
-    } else if (dg?.player?.surgeActive) {
-      dungeonHint.textContent = `SURGE! ×${dg.player.flowCombo} · Tap Pulse!`;
-    } else {
-      dungeonHint.textContent = state.gear.glider
-        ? 'Glide, Hoop & Pulse · Exit bottom'
-        : 'Steer & Pulse Buds · Exit bottom';
+    const bLabel = `Tier ${dg?.tier || 1} Vault`;
+    if (force || bLabel !== hudCache.biome) {
+      hudCache.biome = bLabel;
+      biomeLabel.textContent = bLabel;
     }
-    minimapWrap.classList.add('hidden');
-    btnLeaveDungeon.classList.remove('hidden');
+    const dTitle = dg ? `${dg.name}` : 'Vault';
+    if (force || dTitle !== hudCache.dungeonTitle) {
+      hudCache.dungeonTitle = dTitle;
+      dungeonTitle.textContent = dTitle;
+    }
+    const dHint = dg?.relicCollected
+      ? 'Portal open at bottom Vault!'
+      : dg?.player?.surgeActive
+        ? `SURGE! ×${dg.player.flowCombo} · Tap Pulse!`
+        : state.gear.glider
+          ? 'Glide, Hoop & Pulse · Exit bottom'
+          : 'Steer & Pulse Buds · Exit bottom';
+    if (force || dHint !== hudCache.dungeonHint) {
+      hudCache.dungeonHint = dHint;
+      dungeonHint.textContent = dHint;
+    }
   }
 
   // Status pill (Weather / Forage Streak / Buffs)
@@ -658,15 +706,26 @@ function syncHud(force = false) {
   if ((state.buffs?.tailwind || 0) > 0) badges.push(`Tailwind ${Math.ceil(state.buffs.tailwind)}s`);
   if ((state.buffs?.flowElixir || 0) > 0) badges.push(`Elixir ${Math.ceil(state.buffs.flowElixir)}s`);
   if (badges.length > 0) {
-    statusPill.textContent = badges.join(' · ');
-    statusPill.classList.remove('hidden');
-  } else {
+    const stText = badges.join(' · ');
+    if (force || stText !== hudCache.statusText) {
+      hudCache.statusText = stText;
+      statusPill.textContent = stText;
+    }
+    if (force || hudCache.statusHidden) {
+      hudCache.statusHidden = false;
+      statusPill.classList.remove('hidden');
+    }
+  } else if (force || !hudCache.statusHidden) {
+    hudCache.statusHidden = true;
     statusPill.classList.add('hidden');
   }
 
   // Pulse / Dash button state & cooldown ring
-  btnPulse.classList.toggle('in-cave', inCave);
-  pulseLabel.textContent = inCave ? 'Pulse' : 'Dash';
+  const pLabel = inCave ? 'Pulse' : 'Dash';
+  if (force || pLabel !== hudCache.pulseLabel) {
+    hudCache.pulseLabel = pLabel;
+    pulseLabel.textContent = pLabel;
+  }
   let cdFrac = 0;
   if (inCave && state.activeDungeon?.player) {
     const dp = state.activeDungeon.player;
@@ -675,40 +734,60 @@ function syncHud(force = false) {
     const maxCd = OW_PLAYER.DASH_COOLDOWN * (state.gear.spring_boots ? OW_PLAYER.DASH_BOOT_CD_MULT : 1) * ((state.hearthLevel || 1) >= 3 ? OW_PLAYER.DASH_HEARTH3_CD_MULT : 1);
     cdFrac = state.player.dashCooldown > 0 ? Math.min(1, state.player.dashCooldown / Math.max(0.1, maxCd)) : 0;
   }
-  btnPulse.style.setProperty('--cd-pct', `${Math.round(cdFrac * 100)}%`);
-  btnPulse.classList.toggle('cooling', cdFrac > 0.02);
+  const cdPct = Math.round(cdFrac * 100);
+  if (force || cdPct !== hudCache.cdPct) {
+    hudCache.cdPct = cdPct;
+    btnPulse.style.setProperty('--cd-pct', `${cdPct}%`);
+  }
+  const isCooling = cdFrac > 0.02;
+  if (force || isCooling !== hudCache.cooling) {
+    hudCache.cooling = isCooling;
+    btnPulse.classList.toggle('cooling', isCooling);
+  }
 
   // Vitals
   if (state.mode === 'cozy') {
     vitalsWrap.classList.remove('hidden');
     explorerPill.classList.add('hidden');
-    barWarmth.style.width = `${Math.max(0, Math.min(100, state.warmth))}%`;
-    barEnergy.style.width = `${Math.max(0, Math.min(100, state.energy))}%`;
+    const wPct = Math.round(Math.max(0, Math.min(100, state.warmth)) * 2) / 2;
+    const ePct = Math.round(Math.max(0, Math.min(100, state.energy)) * 2) / 2;
+    if (force || wPct !== hudCache.warmthPct) {
+      hudCache.warmthPct = wPct;
+      barWarmth.style.width = `${wPct}%`;
+    }
+    if (force || ePct !== hudCache.energyPct) {
+      hudCache.energyPct = ePct;
+      barEnergy.style.width = `${ePct}%`;
+    }
   } else {
     vitalsWrap.classList.add('hidden');
     explorerPill.classList.remove('hidden');
   }
 
   // Contextual Action button
+  let nextActionHidden = true;
+  let nextActionLabel = '';
   if (state.placementMode) {
     placementBar.classList.remove('hidden');
-    placementText.textContent = `Place ${state.placementMode.replace('_', ' ')}`;
-    btnAction.classList.remove('hidden');
-    actionLabel.textContent = 'Place';
+    const pText = `Place ${state.placementMode.replace('_', ' ')}`;
+    if (force || pText !== hudCache.placementText) {
+      hudCache.placementText = pText;
+      placementText.textContent = pText;
+    }
+    nextActionHidden = false;
+    nextActionLabel = 'Place';
   } else {
     placementBar.classList.add('hidden');
     if (inCave) {
       const nearPortal = Boolean(state.activeDungeon?.player?.nearPortal);
       if (nearPortal) {
-        btnAction.classList.remove('hidden');
-        actionLabel.textContent = 'Leave';
-      } else {
-        btnAction.classList.add('hidden');
+        nextActionHidden = false;
+        nextActionLabel = 'Leave';
       }
     } else if (state.interactable) {
-      btnAction.classList.remove('hidden');
+      nextActionHidden = false;
       const k = state.interactable.kind;
-      const short = k === 'entrance'
+      nextActionLabel = k === 'entrance'
         ? (state.interactable.cleared ? `T${state.interactable.target.tier} Vault` : `Enter T${state.interactable.target.tier}`)
         : k === 'node'
           ? 'Gather'
@@ -721,24 +800,38 @@ function syncHud(force = false) {
                 : k === 'roast'
                   ? 'Roast'
                   : 'Take';
-      actionLabel.textContent = short;
-    } else {
-      btnAction.classList.add('hidden');
     }
+  }
+  if (force || nextActionHidden !== hudCache.actionHidden) {
+    hudCache.actionHidden = nextActionHidden;
+    btnAction.classList.toggle('hidden', nextActionHidden);
+  }
+  if (!nextActionHidden && (force || nextActionLabel !== hudCache.actionLabel)) {
+    hudCache.actionLabel = nextActionLabel;
+    actionLabel.textContent = nextActionLabel;
   }
 
   // Quick eat berry button
   const berries = state.inventory[RESOURCE.BERRY] || 0;
-  if (berries > 0 && state.mode === 'cozy' && (state.energy < 90 || state.warmth < 90)) {
-    btnEat.classList.remove('hidden');
-    eatCount.textContent = String(berries);
-  } else {
-    btnEat.classList.add('hidden');
+  const nextEatHidden = !(berries > 0 && state.mode === 'cozy' && (state.energy < 90 || state.warmth < 90));
+  if (force || nextEatHidden !== hudCache.eatHidden) {
+    hudCache.eatHidden = nextEatHidden;
+    btnEat.classList.toggle('hidden', nextEatHidden);
+  }
+  if (!nextEatHidden) {
+    const bStr = String(berries);
+    if (force || bStr !== hudCache.eatCount) {
+      hudCache.eatCount = bStr;
+      eatCount.textContent = bStr;
+    }
   }
 
   // Craft badge dot
-  if (hasCraftableUpgrade()) craftDot.classList.remove('hidden');
-  else craftDot.classList.add('hidden');
+  const nextCraftDotHidden = !hasCraftableUpgrade();
+  if (force || nextCraftDotHidden !== hudCache.craftDotHidden) {
+    hudCache.craftDotHidden = nextCraftDotHidden;
+    craftDot.classList.toggle('hidden', nextCraftDotHidden);
+  }
 
   // Compact inventory strip (dirty-checked to prevent DOM thrash!)
   const showOrder = [
@@ -1046,7 +1139,6 @@ function frame(nowMs) {
   emitAmbientParticles(rawDt);
   particles.update(rawDt);
 
-  syncCanvasSize();
   ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
 
   if (isTitle || state.scene === 'overworld') {
