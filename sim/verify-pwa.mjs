@@ -96,4 +96,26 @@ for (const rel of filesToScan) {
 assert.deepEqual(violations, [], `Found root-absolute paths: ${violations.join('; ')}`);
 console.log('  PASS  Zero root-absolute asset/module paths across app source');
 
+// 5. Single-source-of-truth version synchronization
+assert.ok(
+  typeof manifest.version === 'string' && /^v\d+/.test(manifest.version),
+  `manifest.webmanifest must define a version like "v12", got: ${manifest.version}`
+);
+const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+assert.ok(indexHtml.includes('id="settings-version"'), 'index.html must expose id="settings-version" populated from manifest.webmanifest');
+assert.ok(!/<code>\s*v\d+\s*<\/code>/.test(indexHtml), 'index.html must not hardcode a version like <code>v11</code>');
+assert.ok(
+  swSource.includes("searchParams.get('v')") && swSource.includes('CACHE_NAME'),
+  'sw.js must derive CACHE_NAME from URL searchParams.get(\'v\')'
+);
+const swFallbackMatch = swSource.match(/searchParams\.get\('v'\)\s*\|\|\s*['"](v\d+[^'"]*)['"]/);
+if (swFallbackMatch) {
+  assert.equal(
+    swFallbackMatch[1],
+    manifest.version,
+    `sw.js fallback version "${swFallbackMatch[1]}" must match manifest.webmanifest version "${manifest.version}"`
+  );
+}
+console.log(`  PASS  Version "${manifest.version}" synced across manifest.webmanifest, index.html, and sw.js`);
+
 console.log('\nGitHub Pages & PWA verification passed!');

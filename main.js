@@ -92,6 +92,7 @@ const settingsModal = document.getElementById('settings-modal');
 const btnCloseSettings = document.getElementById('btn-close-settings');
 const btnToggleMode = document.getElementById('btn-toggle-mode');
 const settingsSeed = document.getElementById('settings-seed');
+const settingsVersion = document.getElementById('settings-version');
 const btnCopySeed = document.getElementById('btn-copy-seed');
 const btnInstallPwa = document.getElementById('btn-install-pwa');
 const btnNewWorld = document.getElementById('btn-new-world');
@@ -99,10 +100,28 @@ const btnLeaveDungeon = document.getElementById('btn-leave-dungeon');
 const btnReturnTitle = document.getElementById('btn-return-title');
 
 let deferredInstallPrompt = null;
+const appVersionReady = fetch('./manifest.webmanifest', { cache: 'no-cache' })
+  .then((res) => (res.ok ? res.json() : null))
+  .then((manifest) => {
+    const version = typeof manifest?.version === 'string' && manifest.version.trim()
+      ? manifest.version.trim()
+      : null;
+    if (version && settingsVersion) settingsVersion.textContent = version;
+    return version;
+  })
+  .catch(() => null);
+
 if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
-  });
+  const registerSw = async () => {
+    const appVersion = await appVersionReady;
+    const swUrl = appVersion ? `./sw.js?v=${encodeURIComponent(appVersion)}` : './sw.js';
+    navigator.serviceWorker.register(swUrl, { scope: './' }).catch(() => {});
+  };
+  if (document.readyState === 'complete') {
+    registerSw();
+  } else {
+    window.addEventListener('load', registerSw, { once: true });
+  }
 }
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
