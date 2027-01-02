@@ -10,7 +10,7 @@
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
-    "allowJs": true,
+    "allowJs": false,
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "types": ["vite/client"]

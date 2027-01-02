@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "check": "tsc --noEmit && svelte-check --tsconfig ./tsconfig.json",
+    "check": "tsc --noEmit --runExternalCode && svelte-check --tsconfig ./tsconfig.json",
     "start": "node server.js",
     "test": "node sim/test-caves.mjs && node sim/test-input.mjs",
     "test:caves": "node sim/test-caves.mjs",

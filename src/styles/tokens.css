@@ -1,0 +1,212 @@
+:root {
+  --bg-deep: #1d2420;
+  --panel-bg: rgba(27, 33, 28, 0.86);
+  --panel-strong: rgba(26, 31, 27, 0.95);
+  --panel-border: rgba(242, 232, 206, 0.16);
+  --text-main: #f6efe0;
+  --text-muted: #c9c0ab;
+  --amber: #f0a83f;
+  --amber-deep: #c97f20;
+  --teal: #49d4c2;
+  --coral: #e56a6a;
+  --sage: #86ba6d;
+  --radius: 16px;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  background: var(--bg-deep);
+  color: var(--text-main);
+  font-family: "Nunito", system-ui, -apple-system, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+button {
+  -webkit-touch-callout: none;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+
+#game-canvas {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.btn-primary, .btn-secondary, .btn-ghost, .chip-btn {
+  border-radius: 14px;
+  border: 1px solid transparent;
+  font-family: "Nunito", sans-serif;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 90ms ease, opacity 120ms ease;
+}
+
+.btn-primary:active, .btn-secondary:active, .chip-btn:active {
+  transform: scale(0.97);
+}
+
+.btn-primary {
+  padding: 13px 18px;
+  font-size: 15px;
+  background: linear-gradient(135deg, #f5ba52, #e09128);
+  color: #1f241c;
+}
+
+.btn-secondary {
+  padding: 11px 16px;
+  font-size: 14px;
+  background: rgba(246, 239, 224, 0.11);
+  border-color: var(--panel-border);
+  color: var(--text-main);
+}
+
+.btn-ghost {
+  padding: 10px 14px;
+  font-size: 13px;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.chip-btn {
+  padding: 7px 12px;
+  font-size: 12px;
+  border-radius: 10px;
+  background: rgba(246, 239, 224, 0.12);
+  border-color: var(--panel-border);
+  color: var(--text-main);
+}
+
+.chip-btn.accent {
+  background: var(--amber);
+  color: #1f241c;
+  border-color: transparent;
+}
+
+.icon-btn {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  border: 1px solid var(--panel-border);
+  background: var(--panel-bg);
+  color: var(--text-main);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+  transition: transform 90ms ease, background 140ms ease;
+}
+
+.icon-btn:active {
+  transform: scale(0.93);
+}
+
+.icon-btn.small {
+  width: 34px;
+  height: 34px;
+  font-size: 20px;
+  line-height: 1;
+}
+
+/* Shared Modal & Bottom Sheet Shell */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(12, 17, 14, 0.62);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 60;
+  padding: 12px;
+  backdrop-filter: blur(4px);
+}
+
+.sheet-panel {
+  width: min(460px, 100%);
+  max-height: 82dvh;
+  background: var(--panel-strong);
+  border: 1px solid var(--panel-border);
+  border-radius: 22px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+
+.sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 12px;
+}
+
+.sheet-header h2 {
+  font-family: "Fraunces", Georgia, ui-serif, serif;
+  margin: 0;
+  font-size: 20px;
+  color: var(--text-main);
+}
+
+.settings-panel, .victory-panel {
+  align-self: center;
+}
+
+.settings-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.map-stats {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 700;
+  text-align: center;
+}
+
+@media (min-width: 900px) {
+  .modal-backdrop {
+    align-items: center;
+  }
+}
