@@ -1,4 +1,4 @@
-const SW_VERSION = new URL(self.location.href).searchParams.get('v') || 'v13';
+const SW_VERSION = new URL(self.location.href).searchParams.get('v') || 'v14';
 const CACHE_NAME = `explore2d-${SW_VERSION}`;
 
 const PRECACHE_ASSETS = [

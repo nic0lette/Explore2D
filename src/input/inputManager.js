@@ -5,15 +5,50 @@
  * double-tap zoom. Keeps guarded Pointer Events for mouse/pen + full keyboard.
  */
 
-export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBtnEl, actionBtnEl, canvasEl) {
+export const DEFAULT_TOUCH_CONFIG = {
+  overdriveEnabled: true,
+  overdriveRadius: 82, // CSS px, clamped [58, 130]
+  bounceEnabled: true,
+  bounceWindowMs: 260, // ms, clamped [120, 450]
+  bounceMaxDist: 72 // CSS px max lift->re-touch distance
+};
+
+function clampNumber(value, min, max, fallback) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, num));
+}
+
+export function normalizeTouchConfig(raw = {}) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    overdriveEnabled: typeof src.overdriveEnabled === 'boolean'
+      ? src.overdriveEnabled
+      : DEFAULT_TOUCH_CONFIG.overdriveEnabled,
+    overdriveRadius: Math.round(clampNumber(src.overdriveRadius, 58, 130, DEFAULT_TOUCH_CONFIG.overdriveRadius)),
+    bounceEnabled: typeof src.bounceEnabled === 'boolean'
+      ? src.bounceEnabled
+      : DEFAULT_TOUCH_CONFIG.bounceEnabled,
+    bounceWindowMs: Math.round(clampNumber(src.bounceWindowMs, 120, 450, DEFAULT_TOUCH_CONFIG.bounceWindowMs)),
+    bounceMaxDist: Math.round(clampNumber(src.bounceMaxDist, 36, 140, DEFAULT_TOUCH_CONFIG.bounceMaxDist))
+  };
+}
+
+export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBtnEl, actionBtnEl, canvasEl, options = {}) {
+  const stickRingEl = options?.stickRingEl ?? stickBaseEl?.querySelector?.('#stick-ring') ?? null;
+  let config = normalizeTouchConfig(options?.touchConfig);
+  let dashStateProvider = typeof options?.getDashState === 'function' ? options.getDashState : null;
+
   const keys = new Set();
 
   let stickTouchId = null;
   let stickPointerId = null;
+  let stickActive = false;
   let stickOriginX = 0;
   let stickOriginY = 0;
   let stickVecX = 0;
   let stickVecY = 0;
+  let currentDist = 0;
   const maxRadius = 46;
 
   let jumpTouchId = null;
@@ -22,11 +57,39 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
   let queuedJumpPress = false;
   let queuedJumpRelease = false;
   let queuedAction = false;
+  let queuedBounceDirX = 0;
+  let queuedBounceDirY = 0;
 
   let stickStartMs = 0;
   let stickStartX = 0;
   let stickStartY = 0;
+  let lastStickClientX = 0;
+  let lastStickClientY = 0;
+  let activeStickDirX = 0;
+  let activeStickDirY = 0;
   let stickMoved = false;
+  let stickTriggeredDash = false;
+
+  let lastStickEndMs = 0;
+  let lastStickEndX = 0;
+  let lastStickEndY = 0;
+  let lastStickDirX = 0;
+  let lastStickDirY = 0;
+  let lastStickWasTap = false;
+  let lastGestureDashMs = 0;
+
+  let ringBurstTimer = null;
+  let bounceBurstTimer = null;
+
+  const visualCache = {
+    inCave: null,
+    blocked: null,
+    cooling: null,
+    ringOff: null,
+    arming: null,
+    stretch: '',
+    lastOverdriveReady: null
+  };
 
   const uiCallbacks = {
     onCraft: null,
@@ -36,19 +99,119 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     onTap: null
   };
 
-  function updateStickVisual(active, dx = 0, dy = 0) {
+  function getDashStateSafe() {
+    if (!dashStateProvider) {
+      return { ready: true, cdFrac: 0, inCave: false, blocked: false };
+    }
+    const raw = dashStateProvider();
+    if (!raw || typeof raw !== 'object') {
+      return { ready: true, cdFrac: 0, inCave: false, blocked: false };
+    }
+    return {
+      ready: raw.ready !== false,
+      cdFrac: Number.isFinite(raw.cdFrac) ? Math.max(0, Math.min(1, raw.cdFrac)) : 0,
+      inCave: Boolean(raw.inCave),
+      blocked: Boolean(raw.blocked)
+    };
+  }
+
+  function applyRingSizeCss() {
+    if (stickRingEl?.style) {
+      stickRingEl.style.setProperty('--ring-size', `${config.overdriveRadius * 2}px`);
+    }
+    const ringOff = !config.overdriveEnabled || config.overdriveRadius <= maxRadius;
+    if (stickBaseEl?.classList && visualCache.ringOff !== ringOff) {
+      visualCache.ringOff = ringOff;
+      stickBaseEl.classList.toggle('ring-off', ringOff);
+    }
+  }
+
+  function toggleClassCached(el, cacheKey, className, active) {
+    if (!el?.classList || visualCache[cacheKey] === active) return;
+    visualCache[cacheKey] = active;
+    el.classList.toggle(className, active);
+  }
+
+  function setStretchCss(stretch) {
+    if (!stickBaseEl?.style) return;
+    const rounded = stretch > 0 ? stretch.toFixed(3) : '0';
+    if (visualCache.stretch !== rounded) {
+      visualCache.stretch = rounded;
+      stickBaseEl.style.setProperty('--stretch', rounded);
+    }
+  }
+
+  function syncDashVisuals(dashState = getDashStateSafe()) {
+    const ringOff = !config.overdriveEnabled || config.overdriveRadius <= maxRadius;
+    const overdriveActive = !ringOff && !dashState.blocked;
+    const overdriveReady = overdriveActive && dashState.ready;
+    const stretch = stickActive && overdriveReady && currentDist > maxRadius
+      ? Math.min(1, Math.max(0, (currentDist - maxRadius) / Math.max(1, config.overdriveRadius - maxRadius)))
+      : 0;
+
+    toggleClassCached(stickBaseEl, 'inCave', 'in-cave', dashState.inCave);
+    toggleClassCached(stickBaseEl, 'blocked', 'dash-blocked', dashState.blocked);
+    toggleClassCached(stickBaseEl, 'cooling', 'cooling', !dashState.ready);
+    toggleClassCached(stickBaseEl, 'ringOff', 'ring-off', ringOff);
+    toggleClassCached(stickBaseEl, 'arming', 'arming', stickActive && overdriveReady && stretch > 0.05);
+    setStretchCss(stretch);
+
+    if (stickActive && visualCache.lastOverdriveReady !== overdriveReady) {
+      visualCache.lastOverdriveReady = overdriveReady;
+      const dx = lastStickClientX - stickOriginX;
+      const dy = lastStickClientY - stickOriginY;
+      const dist = Math.hypot(dx, dy);
+      const clampRadius = overdriveReady ? config.overdriveRadius : maxRadius;
+      const visualDist = Math.min(dist, clampRadius);
+      const nx = dist > 0.01 ? dx / dist : 0;
+      const ny = dist > 0.01 ? dy / dist : 0;
+      if (stickKnobEl?.style) {
+        stickKnobEl.style.transform = `translate(${nx * visualDist}px, ${ny * visualDist}px)`;
+      }
+    } else if (!stickActive) {
+      visualCache.lastOverdriveReady = overdriveReady;
+    }
+  }
+
+  function triggerBurstVisual(kind) {
+    if (kind === 'ring' && stickRingEl?.classList) {
+      if (ringBurstTimer !== null) clearTimeout(ringBurstTimer);
+      stickRingEl.classList.remove('burst');
+      if (typeof stickRingEl.offsetWidth === 'number') void stickRingEl.offsetWidth;
+      stickRingEl.classList.add('burst');
+      ringBurstTimer = setTimeout(() => {
+        ringBurstTimer = null;
+        stickRingEl.classList.remove('burst');
+      }, 280);
+    } else if (kind === 'bounce' && stickBaseEl?.classList) {
+      if (bounceBurstTimer !== null) clearTimeout(bounceBurstTimer);
+      stickBaseEl.classList.remove('bounce-burst');
+      if (typeof stickBaseEl.offsetWidth === 'number') void stickBaseEl.offsetWidth;
+      stickBaseEl.classList.add('bounce-burst');
+      bounceBurstTimer = setTimeout(() => {
+        bounceBurstTimer = null;
+        stickBaseEl.classList.remove('bounce-burst');
+      }, 280);
+    }
+  }
+
+  function updateStickVisual(active, dx = 0, dy = 0, stretch = 0, dashState = getDashStateSafe()) {
     if (!stickBaseEl || !stickKnobEl) return;
     if (!active) {
       stickBaseEl.classList.remove('active');
       stickBaseEl.style.left = '';
       stickBaseEl.style.top = '';
       stickKnobEl.style.transform = 'translate(0px, 0px)';
+      toggleClassCached(stickBaseEl, 'arming', 'arming', false);
+      setStretchCss(0);
       return;
     }
     stickBaseEl.classList.add('active');
     stickBaseEl.style.left = `${stickOriginX}px`;
     stickBaseEl.style.top = `${stickOriginY}px`;
     stickKnobEl.style.transform = `translate(${dx}px, ${dy}px)`;
+    syncDashVisuals(dashState);
+    if (stretch > 0) setStretchCss(stretch);
   }
 
   function applyStickCurve(rawVal) {
@@ -58,23 +221,96 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     return Math.sign(rawVal) * scaled;
   }
 
+  function startStick(clientX, clientY) {
+    const now = Date.now();
+    stickActive = true;
+    stickOriginX = clientX;
+    stickOriginY = clientY;
+    stickStartX = clientX;
+    stickStartY = clientY;
+    lastStickClientX = clientX;
+    lastStickClientY = clientY;
+    stickStartMs = now;
+    stickMoved = false;
+    stickTriggeredDash = false;
+    activeStickDirX = 0;
+    activeStickDirY = 0;
+    stickVecX = 0;
+    stickVecY = 0;
+    currentDist = 0;
+
+    const dashState = getDashStateSafe();
+    if (
+      config.bounceEnabled &&
+      config.bounceWindowMs > 0 &&
+      dashState.ready &&
+      !dashState.blocked &&
+      !queuedJumpPress &&
+      now - lastGestureDashMs > 180 &&
+      !lastStickWasTap &&
+      lastStickEndMs > 0 &&
+      now - lastStickEndMs <= config.bounceWindowMs &&
+      Math.hypot(clientX - lastStickEndX, clientY - lastStickEndY) <= config.bounceMaxDist
+    ) {
+      queuedJumpPress = true;
+      queuedBounceDirX = lastStickDirX;
+      queuedBounceDirY = lastStickDirY;
+      stickTriggeredDash = true;
+      lastGestureDashMs = now;
+      triggerBurstVisual('bounce');
+    }
+
+    updateStickVisual(true, 0, 0, 0, dashState);
+  }
+
   function updateStickPosition(clientX, clientY) {
+    const now = Date.now();
+    lastStickClientX = clientX;
+    lastStickClientY = clientY;
     if (Math.hypot(clientX - stickStartX, clientY - stickStartY) > 12) {
       stickMoved = true;
     }
+
     let dx = clientX - stickOriginX;
     let dy = clientY - stickOriginY;
     let dist = Math.hypot(dx, dy);
 
-    // Dynamic origin follow so rapid reversals stay instant
-    const followLimit = maxRadius * 1.25;
-    if (dist > followLimit && dist > 0.01) {
-      const pull = dist - followLimit;
-      stickOriginX += (dx / dist) * pull;
-      stickOriginY += (dy / dist) * pull;
-      dx = clientX - stickOriginX;
-      dy = clientY - stickOriginY;
-      dist = Math.hypot(dx, dy);
+    const dashState = getDashStateSafe();
+    const overdriveActive = config.overdriveEnabled && config.overdriveRadius > maxRadius && !dashState.blocked;
+    const overdriveReady = overdriveActive && dashState.ready && !queuedJumpPress && now - lastGestureDashMs > 180;
+
+    if (overdriveReady) {
+      if (dist >= config.overdriveRadius && dist > 0.01) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        queuedJumpPress = true;
+        queuedBounceDirX = nx;
+        queuedBounceDirY = ny;
+        stickTriggeredDash = true;
+        lastGestureDashMs = now;
+        triggerBurstVisual('ring');
+
+        // Re-center origin smoothly behind the thumb so movement continues seamlessly
+        const recenterDist = Math.min(maxRadius * 0.92, config.overdriveRadius * 0.65);
+        stickOriginX = clientX - nx * recenterDist;
+        stickOriginY = clientY - ny * recenterDist;
+        dx = clientX - stickOriginX;
+        dy = clientY - stickOriginY;
+        dist = Math.hypot(dx, dy);
+      }
+    } else {
+      // Pull origin closer than overdriveRadius during cooldown so cooldown expiry never auto-dashes
+      const followLimit = overdriveActive
+        ? Math.min(maxRadius * 1.25, config.overdriveRadius * 0.78)
+        : maxRadius * 1.25;
+      if (dist > followLimit && dist > 0.01) {
+        const pull = dist - followLimit;
+        stickOriginX += (dx / dist) * pull;
+        stickOriginY += (dy / dist) * pull;
+        dx = clientX - stickOriginX;
+        dy = clientY - stickOriginY;
+        dist = Math.hypot(dx, dy);
+      }
     }
 
     const clamped = Math.min(dist, maxRadius);
@@ -82,17 +318,59 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     const ny = dist > 0.01 ? dy / dist : 0;
     stickVecX = nx * (clamped / maxRadius);
     stickVecY = ny * (clamped / maxRadius);
-    updateStickVisual(true, nx * clamped, ny * clamped);
+    if (Math.hypot(stickVecX, stickVecY) >= 0.18) {
+      activeStickDirX = nx;
+      activeStickDirY = ny;
+    }
+    currentDist = dist;
+
+    const stretchReady = overdriveActive && dashState.ready && !queuedJumpPress && now - lastGestureDashMs > 180;
+    const visualClamp = stretchReady ? config.overdriveRadius : maxRadius;
+    const visualDist = Math.min(dist, visualClamp);
+    const stretch = stretchReady && dist > maxRadius
+      ? Math.min(1, Math.max(0, (dist - maxRadius) / Math.max(1, config.overdriveRadius - maxRadius)))
+      : 0;
+    visualCache.lastOverdriveReady = stretchReady;
+    updateStickVisual(true, nx * visualDist, ny * visualDist, stretch, dashState);
   }
 
-  function clearStick(allowTap = false, endX = stickStartX, endY = stickStartY) {
-    if (allowTap && !stickMoved && Date.now() - stickStartMs < 260) {
+  function clearStick(allowTap = false, endX = lastStickClientX, endY = lastStickClientY, recordBounce = allowTap) {
+    const now = Date.now();
+    const wasTap = allowTap && !stickMoved && !stickTriggeredDash && now - stickStartMs < 260;
+    if (wasTap) {
       uiCallbacks.onTap?.(endX, endY);
     }
+
+    if (recordBounce && stickMoved) {
+      lastStickEndMs = now;
+      lastStickEndX = endX;
+      lastStickEndY = endY;
+      lastStickWasTap = false;
+      lastStickDirX = activeStickDirX;
+      lastStickDirY = activeStickDirY;
+    } else if (recordBounce) {
+      lastStickEndMs = now;
+      lastStickEndX = endX;
+      lastStickEndY = endY;
+      lastStickWasTap = true;
+      lastStickDirX = 0;
+      lastStickDirY = 0;
+    } else {
+      lastStickEndMs = 0;
+      lastStickWasTap = false;
+      lastStickDirX = 0;
+      lastStickDirY = 0;
+    }
+
     stickTouchId = null;
     stickPointerId = null;
+    stickActive = false;
     stickVecX = 0;
     stickVecY = 0;
+    activeStickDirX = 0;
+    activeStickDirY = 0;
+    currentDist = 0;
+    stickTriggeredDash = false;
     updateStickVisual(false);
   }
 
@@ -114,6 +392,9 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     return null;
   }
 
+  applyRingSizeCss();
+  syncDashVisuals();
+
   // --- Dedicated { passive: false } Touch Events for iOS Safari ---
   if (canvasEl) {
     const blockCanvasTouch = (e) => {
@@ -133,15 +414,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
       const touch = e.changedTouches[0];
       if (!touch) return;
       stickTouchId = touch.identifier;
-      stickOriginX = touch.clientX;
-      stickOriginY = touch.clientY;
-      stickStartX = touch.clientX;
-      stickStartY = touch.clientY;
-      stickStartMs = Date.now();
-      stickMoved = false;
-      stickVecX = 0;
-      stickVecY = 0;
-      updateStickVisual(true, 0, 0);
+      startStick(touch.clientX, touch.clientY);
     }, { passive: false });
 
     stickZoneEl.addEventListener('touchmove', (e) => {
@@ -156,11 +429,19 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
       if (stickTouchId === null) return;
       const ended = findTouchById(e.changedTouches, stickTouchId);
       if (ended || !findTouchById(e.touches, stickTouchId)) {
-        clearStick(true, ended?.clientX ?? stickStartX, ended?.clientY ?? stickStartY);
+        clearStick(true, ended?.clientX ?? lastStickClientX, ended?.clientY ?? lastStickClientY, true);
+      }
+    };
+    const onStickTouchCancel = (e) => {
+      e.preventDefault();
+      if (stickTouchId === null) return;
+      const ended = findTouchById(e.changedTouches, stickTouchId);
+      if (ended || !findTouchById(e.touches, stickTouchId)) {
+        clearStick(false, ended?.clientX ?? lastStickClientX, ended?.clientY ?? lastStickClientY, false);
       }
     };
     stickZoneEl.addEventListener('touchend', onStickTouchEnd, { passive: false });
-    stickZoneEl.addEventListener('touchcancel', onStickTouchEnd, { passive: false });
+    stickZoneEl.addEventListener('touchcancel', onStickTouchCancel, { passive: false });
 
     // Mouse / pen fallback (skip touch so it never double-fires)
     stickZoneEl.addEventListener('pointerdown', (e) => {
@@ -169,16 +450,8 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
       if (stickPointerId !== null) return;
       uiCallbacks.onAnyInput?.();
       stickPointerId = e.pointerId;
-      stickOriginX = e.clientX;
-      stickOriginY = e.clientY;
-      stickStartX = e.clientX;
-      stickStartY = e.clientY;
-      stickStartMs = Date.now();
-      stickMoved = false;
-      stickVecX = 0;
-      stickVecY = 0;
       try { stickZoneEl.setPointerCapture(e.pointerId); } catch {}
-      updateStickVisual(true, 0, 0);
+      startStick(e.clientX, e.clientY);
     });
 
     stickZoneEl.addEventListener('pointermove', (e) => {
@@ -187,13 +460,17 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
       updateStickPosition(e.clientX, e.clientY);
     });
 
-    const onStickPointerEnd = (e) => {
+    const onStickPointerUp = (e) => {
       if (e.pointerType === 'touch' || e.pointerId !== stickPointerId) return;
-      clearStick(true, e.clientX, e.clientY);
+      clearStick(true, e.clientX, e.clientY, true);
     };
-    stickZoneEl.addEventListener('pointerup', onStickPointerEnd);
-    stickZoneEl.addEventListener('pointercancel', onStickPointerEnd);
-    stickZoneEl.addEventListener('lostpointercapture', onStickPointerEnd);
+    const onStickPointerCancel = (e) => {
+      if (e.pointerType === 'touch' || e.pointerId !== stickPointerId) return;
+      clearStick(false, e.clientX, e.clientY, false);
+    };
+    stickZoneEl.addEventListener('pointerup', onStickPointerUp);
+    stickZoneEl.addEventListener('pointercancel', onStickPointerCancel);
+    stickZoneEl.addEventListener('lostpointercapture', onStickPointerCancel);
   }
 
   if (jumpBtnEl) {
@@ -266,7 +543,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
 
   const onWindowTouchEnd = (e) => {
     if (stickTouchId !== null && (findTouchById(e.changedTouches, stickTouchId) || !findTouchById(e.touches, stickTouchId))) {
-      clearStick(false);
+      clearStick(false, lastStickClientX, lastStickClientY, false);
     }
     if (jumpTouchId !== null && (findTouchById(e.changedTouches, jumpTouchId) || !findTouchById(e.touches, jumpTouchId))) {
       clearJump();
@@ -275,7 +552,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
 
   const onWindowPointerEnd = (e) => {
     if (e.pointerType === 'touch') return;
-    if (e.pointerId === stickPointerId) clearStick(false);
+    if (e.pointerId === stickPointerId) clearStick(false, e.clientX, e.clientY, false);
     if (e.pointerId === jumpPointerId) clearJump();
   };
 
@@ -314,7 +591,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
 
   const onBlur = () => {
     keys.clear();
-    clearStick();
+    clearStick(false, lastStickClientX, lastStickClientY, false);
     clearJump();
   };
 
@@ -341,8 +618,12 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
 
     const curvedStickX = applyStickCurve(stickVecX);
     const curvedStickY = Math.abs(stickVecY) > 0.08 ? stickVecY : 0;
-    const moveX = curvedStickX !== 0 ? curvedStickX : kx;
-    const moveY = curvedStickY !== 0 ? curvedStickY : ky;
+    let moveX = curvedStickX !== 0 ? curvedStickX : kx;
+    let moveY = curvedStickY !== 0 ? curvedStickY : ky;
+    if (queuedJumpPress && moveX === 0 && moveY === 0 && (queuedBounceDirX !== 0 || queuedBounceDirY !== 0)) {
+      moveX = queuedBounceDirX;
+      moveY = queuedBounceDirY;
+    }
     const jumpHeld = jumpHeldTouch || keys.has('Space') || keys.has('KeyZ') || keys.has('ShiftLeft') || keys.has('ShiftRight');
 
     const snapshot = {
@@ -359,6 +640,8 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     queuedJumpPress = false;
     queuedJumpRelease = false;
     queuedAction = false;
+    queuedBounceDirX = 0;
+    queuedBounceDirY = 0;
     return snapshot;
   }
 
@@ -367,7 +650,27 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     triggerAction: () => { queuedAction = true; },
     triggerPulse: () => { queuedJumpPress = true; },
     setCallbacks: (cbs) => Object.assign(uiCallbacks, cbs),
+    setConfig: (next) => {
+      config = normalizeTouchConfig({ ...config, ...(next && typeof next === 'object' ? next : {}) });
+      applyRingSizeCss();
+      syncDashVisuals();
+      return { ...config };
+    },
+    getConfig: () => ({ ...config }),
+    setDashStateProvider: (fn) => {
+      dashStateProvider = typeof fn === 'function' ? fn : null;
+      syncDashVisuals();
+    },
+    syncDashVisuals: (dashState) => syncDashVisuals(dashState),
     destroy: () => {
+      if (ringBurstTimer !== null) {
+        clearTimeout(ringBurstTimer);
+        ringBurstTimer = null;
+      }
+      if (bounceBurstTimer !== null) {
+        clearTimeout(bounceBurstTimer);
+        bounceBurstTimer = null;
+      }
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('touchend', onWindowTouchEnd);

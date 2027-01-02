@@ -24,6 +24,7 @@
     <div id="touch-layer" class="hidden" aria-hidden="true">
       <div id="stick-zone"></div>
       <div id="stick-base">
+        <div id="stick-ring"></div>
         <div id="stick-knob"></div>
       </div>
 
@@ -124,7 +125,7 @@
             <button id="btn-roll-seed" class="chip-btn" type="button">New</button>
           </div>
         </div>
-        <p class="hint-line">Drag anywhere to move · pause near nodes to gather automatically.</p>
+        <p class="hint-line">Drag anywhere to move · stretch past the ring or quick-bounce to dash · pause near nodes to gather.</p>
       </div>
     </section>
 
@@ -172,6 +173,34 @@
           <div class="setting-row">
             <span>Game Mode</span>
             <button id="btn-toggle-mode" class="chip-btn accent" type="button">Cozy Survival</button>
+          </div>
+          <div class="settings-group">
+            <div class="settings-group-header">
+              <span>One-Handed Dash</span>
+              <button id="btn-reset-controls" class="chip-btn" type="button">Reset</button>
+            </div>
+            <div class="setting-slider-block">
+              <div class="setting-slider-top">
+                <label for="range-dash-ring">Outer Dash Ring</label>
+                <div class="setting-slider-actions">
+                  <span id="dash-ring-val" class="setting-val">82 px · Medium</span>
+                  <button id="btn-toggle-ring" class="chip-btn accent" type="button" aria-pressed="true">On</button>
+                </div>
+              </div>
+              <input id="range-dash-ring" class="setting-range" type="range" min="58" max="130" step="2" value="82" />
+              <p class="setting-subhint">Stretch past the dashed ring to dash without lifting your thumb.</p>
+            </div>
+            <div class="setting-slider-block">
+              <div class="setting-slider-top">
+                <label for="range-bounce-ms">Quick Thumb-Bounce</label>
+                <div class="setting-slider-actions">
+                  <span id="bounce-ms-val" class="setting-val">260 ms · Normal</span>
+                  <button id="btn-toggle-bounce" class="chip-btn accent" type="button" aria-pressed="true">On</button>
+                </div>
+              </div>
+              <input id="range-bounce-ms" class="setting-range" type="range" min="120" max="450" step="10" value="260" />
+              <p class="setting-subhint">Lift briefly and touch back down nearby to dash and keep steering.</p>
+            </div>
           </div>
           <div class="setting-row">
             <span>Current Seed</span>

@@ -29,9 +29,14 @@ import { createOverworldRenderer } from './src/render/overworldRenderer.js';
 import { createDriftRenderer } from './src/render/driftRenderer.js';
 import { renderWorldMap } from './src/render/minimapRenderer.js';
 import { createAudio } from './src/audio/sfx.js';
-import { createInputManager } from './src/input/inputManager.js';
+import {
+  createInputManager,
+  DEFAULT_TOUCH_CONFIG,
+  normalizeTouchConfig
+} from './src/input/inputManager.js';
 
 const SAVE_KEY = 'explore2d_save_v1';
+const CONTROLS_KEY = 'explore2d_controls_v1';
 
 // DOM references
 const canvas = document.getElementById('game-canvas');
@@ -95,6 +100,13 @@ const btnSettings = document.getElementById('btn-settings');
 const settingsModal = document.getElementById('settings-modal');
 const btnCloseSettings = document.getElementById('btn-close-settings');
 const btnToggleMode = document.getElementById('btn-toggle-mode');
+const btnResetControls = document.getElementById('btn-reset-controls');
+const btnToggleRing = document.getElementById('btn-toggle-ring');
+const rangeDashRing = document.getElementById('range-dash-ring');
+const dashRingVal = document.getElementById('dash-ring-val');
+const btnToggleBounce = document.getElementById('btn-toggle-bounce');
+const rangeBounceMs = document.getElementById('range-bounce-ms');
+const bounceMsVal = document.getElementById('bounce-ms-val');
 const settingsSeed = document.getElementById('settings-seed');
 const settingsVersion = document.getElementById('settings-version');
 const btnCopySeed = document.getElementById('btn-copy-seed');
@@ -158,13 +170,35 @@ const particles = createParticleSystem();
 const owRenderer = createOverworldRenderer();
 const driftRenderer = createDriftRenderer();
 const audio = createAudio();
+function loadTouchConfig() {
+  try {
+    const raw = localStorage.getItem(CONTROLS_KEY);
+    if (!raw) return { ...DEFAULT_TOUCH_CONFIG };
+    return normalizeTouchConfig(JSON.parse(raw));
+  } catch {
+    return { ...DEFAULT_TOUCH_CONFIG };
+  }
+}
+
+function saveTouchConfig(cfg) {
+  try {
+    localStorage.setItem(CONTROLS_KEY, JSON.stringify(normalizeTouchConfig(cfg)));
+  } catch {}
+}
+
+let touchConfig = loadTouchConfig();
+
 const inputMgr = createInputManager(
   stickZoneEl,
   document.getElementById('stick-base'),
   document.getElementById('stick-knob'),
   btnPulse,
   btnAction,
-  canvas
+  canvas,
+  {
+    stickRingEl: document.getElementById('stick-ring'),
+    touchConfig
+  }
 );
 
 // Parse seed from URL hash if present
@@ -1051,6 +1085,57 @@ const openMap = () => {
   }
 };
 
+function formatRingLabel(px) {
+  if (px <= 70) return `${px} px · Tight`;
+  if (px <= 96) return `${px} px · Medium`;
+  return `${px} px · Wide`;
+}
+
+function formatBounceLabel(ms) {
+  if (ms <= 190) return `${ms} ms · Snappy`;
+  if (ms <= 310) return `${ms} ms · Normal`;
+  return `${ms} ms · Relaxed`;
+}
+
+function applyTouchConfig(patch) {
+  touchConfig = inputMgr.setConfig(patch);
+  saveTouchConfig(touchConfig);
+  syncControlSettingsUi();
+}
+
+function syncControlSettingsUi() {
+  if (rangeDashRing) {
+    rangeDashRing.value = String(touchConfig.overdriveRadius);
+    rangeDashRing.disabled = !touchConfig.overdriveEnabled;
+  }
+  if (dashRingVal) {
+    dashRingVal.textContent = touchConfig.overdriveEnabled
+      ? formatRingLabel(touchConfig.overdriveRadius)
+      : 'Off';
+  }
+  if (btnToggleRing) {
+    btnToggleRing.textContent = touchConfig.overdriveEnabled ? 'On' : 'Off';
+    btnToggleRing.setAttribute('aria-pressed', String(touchConfig.overdriveEnabled));
+    btnToggleRing.classList.toggle('accent', touchConfig.overdriveEnabled);
+  }
+  if (rangeBounceMs) {
+    rangeBounceMs.value = String(touchConfig.bounceWindowMs);
+    rangeBounceMs.disabled = !touchConfig.bounceEnabled;
+  }
+  if (bounceMsVal) {
+    bounceMsVal.textContent = touchConfig.bounceEnabled
+      ? formatBounceLabel(touchConfig.bounceWindowMs)
+      : 'Off';
+  }
+  if (btnToggleBounce) {
+    btnToggleBounce.textContent = touchConfig.bounceEnabled ? 'On' : 'Off';
+    btnToggleBounce.setAttribute('aria-pressed', String(touchConfig.bounceEnabled));
+    btnToggleBounce.classList.toggle('accent', touchConfig.bounceEnabled);
+  }
+}
+
+syncControlSettingsUi();
+
 const openSettings = () => {
   if (isTitle) return;
   const open = !settingsModal.classList.contains('hidden');
@@ -1058,6 +1143,7 @@ const openSettings = () => {
   if (!open) {
     btnToggleMode.textContent = state.mode === 'cozy' ? 'Cozy Survival' : 'Explorer Mode';
     settingsSeed.textContent = state.seed;
+    syncControlSettingsUi();
     settingsModal.classList.remove('hidden');
     state.paused = true;
   }
@@ -1077,6 +1163,23 @@ btnToggleMode.addEventListener('click', () => {
   showToast(`Switched to ${btnToggleMode.textContent}`);
   syncHud(true);
   saveGame();
+});
+
+btnToggleRing?.addEventListener('click', () => {
+  applyTouchConfig({ overdriveEnabled: !touchConfig.overdriveEnabled });
+});
+rangeDashRing?.addEventListener('input', (e) => {
+  applyTouchConfig({ overdriveRadius: Number(e.target.value) });
+});
+btnToggleBounce?.addEventListener('click', () => {
+  applyTouchConfig({ bounceEnabled: !touchConfig.bounceEnabled });
+});
+rangeBounceMs?.addEventListener('input', (e) => {
+  applyTouchConfig({ bounceWindowMs: Number(e.target.value) });
+});
+btnResetControls?.addEventListener('click', () => {
+  applyTouchConfig({ ...DEFAULT_TOUCH_CONFIG });
+  showToast('Dash controls reset to default', 1.8);
 });
 
 btnCopySeed.addEventListener('click', async () => {
@@ -1138,6 +1241,25 @@ for (const backdrop of [craftSheet, mapModal, settingsModal]) {
     if (e.target === backdrop) closeAllModals();
   });
 }
+
+inputMgr.setDashStateProvider(() => {
+  const inCave = state.scene === 'dungeon';
+  let cdFrac = 0;
+  let ready = false;
+  if (inCave && state.activeDungeon?.player) {
+    const dp = state.activeDungeon.player;
+    const cd = dp.pulseCooldown || 0;
+    cdFrac = cd > 0 ? Math.min(1, cd / Math.max(0.1, dp.pulseMaxCd || 1.4)) : 0;
+    ready = cd <= 0;
+  } else if (!inCave) {
+    const maxCd = OW_PLAYER.DASH_COOLDOWN * (state.gear.spring_boots ? OW_PLAYER.DASH_BOOT_CD_MULT : 1) * ((state.hearthLevel || 1) >= 3 ? OW_PLAYER.DASH_HEARTH3_CD_MULT : 1);
+    const cd = state.player.dashCooldown || 0;
+    cdFrac = cd > 0 ? Math.min(1, cd / Math.max(0.1, maxCd)) : 0;
+    ready = cd <= 0;
+  }
+  const blocked = isTitle || anyModalOpen() || Boolean(state.placementMode) || Boolean(state.transition.active);
+  return { ready, cdFrac, inCave, blocked };
+});
 
 inputMgr.setCallbacks({
   onAnyInput: () => audio.unlock(),
@@ -1215,6 +1337,8 @@ function frame(nowMs) {
       if (evs.length > 0) handleEvents(evs);
       accumulator -= DG_PHYS.FIXED_DT;
     }
+
+    inputMgr.syncDashVisuals();
 
     saveTimer += rawDt;
     if (saveTimer > 8) {
