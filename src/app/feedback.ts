@@ -25,6 +25,7 @@ export interface FeedbackContext {
   onAutoInteract: () => void;
   onHudSync: () => void;
   onVictory: (data: VictoryData) => void;
+  onOpenDialogue: (ev: Extract<GameEvent, { type: 'open_dialogue' }>) => void;
   getGlobalMasteryStars: () => number;
 }
 
@@ -255,6 +256,24 @@ export function handleGameEvents(events: readonly GameEvent[], ctx: FeedbackCont
       saveGame();
     } else if (ev.type === 'new_day') {
       showToast(t('toast.newDay', { day: formatNumber(ev.day) }), 2.0);
+      saveGame();
+    } else if (ev.type === 'open_dialogue') {
+      ctx.onOpenDialogue(ev);
+    } else if (ev.type === 'journal_unlock') {
+      if (ev.x !== undefined && ev.y !== undefined) {
+        particles.emit(ev.x, ev.y, { count: 14, color: '#d2a8ff', speed: 82, life: 0.55 });
+      }
+      showToast(t('toast.journalUnlocked', { title: tKey(ev.titleKey) }), 2.8);
+      ctx.onHudSync();
+      saveGame();
+    } else if (ev.type === 'quest_update') {
+      showToast(
+        t(ev.status === 'completed' ? 'toast.questCompleted' : 'toast.questStarted', {
+          title: tKey(ev.titleKey)
+        }),
+        3.0
+      );
+      ctx.onHudSync();
       saveGame();
     }
   }

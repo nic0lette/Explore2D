@@ -29,7 +29,25 @@ import {
 } from '../core/gameState.ts';
 import { ISLAND_ORDER, ISLAND_DEFS } from '../core/islands.ts';
 import { getBiomeAt, getDayPhase, isNearLitFire } from '../core/overworldSim.ts';
-import type { GameEvent, GameMode, GameState, IslandId, ResourceId, SaveSlotId, TouchConfig } from '../core/types.ts';
+import {
+  advanceDialogueSession,
+  getAvailableChoices,
+  getUnreadJournalCount,
+  markAllJournalRead as markAllJournalReadCore,
+  markJournalEntryRead as markJournalEntryReadCore,
+  startDialogueSession
+} from '../core/storyEngine.ts';
+import { DIALOGUES } from '../data/story.ts';
+import type {
+  ActiveDialogueSession,
+  GameEvent,
+  GameMode,
+  GameState,
+  IslandId,
+  ResourceId,
+  SaveSlotId,
+  TouchConfig
+} from '../core/types.ts';
 import { createParticleSystem } from '../render/particles.ts';
 import { createOverworldRenderer } from '../render/overworldRenderer.ts';
 import { createDriftRenderer } from '../render/driftRenderer.ts';
@@ -119,13 +137,18 @@ export interface GameController {
   eatBerry: () => void;
   confirmPlace: () => void;
   cancelPlace: () => void;
-  toggleModal: (id: Exclude<ModalId, 'victory' | 'confirm'>) => void;
+  toggleModal: (id: Exclude<ModalId, 'victory' | 'confirm' | 'dialogue'>) => void;
   closeAllModals: () => void;
   popModal: () => void;
   confirmModalOk: () => void;
   craft: (recipeId: string) => void;
   upgradeHearth: () => void;
   travelIsland: (id: IslandId) => void;
+  chooseDialogueOption: (choiceId: string) => void;
+  advanceDialogue: () => void;
+  closeDialogue: () => void;
+  markJournalEntryRead: (entryId: string) => void;
+  markAllJournalRead: () => void;
   toggleMode: () => void;
   setLocale: (code: string) => void;
   updateTouchConfig: (patch: Partial<TouchConfig>) => void;
@@ -281,6 +304,40 @@ export function createGameController(): GameController {
     };
   }
 
+  function syncJournalData(): void {
+    const story = state.story;
+    ui.journalData = {
+      quests: { ...(story?.quests || {}) },
+      discoveredEntries: [...(story?.discoveredEntries || [])],
+      readEntries: [...(story?.readEntries || [])]
+    };
+  }
+
+  function syncDialogueData(session: ActiveDialogueSession | null): void {
+    if (!session) {
+      ui.dialogueData = null;
+      return;
+    }
+    const script = DIALOGUES[session.dialogueId];
+    const node = script?.nodes[session.nodeId];
+    if (!node) {
+      ui.dialogueData = null;
+      return;
+    }
+    ui.dialogueData = {
+      session,
+      speaker: tKey(node.speakerKey),
+      speakerTitle: node.speakerTitleKey ? tKey(node.speakerTitleKey) : '',
+      text: tKey(node.textKey),
+      accent: session.accent,
+      choices: getAvailableChoices(state, node).map((c) => ({
+        id: c.id,
+        label: tKey(c.labelKey)
+      })),
+      hasNext: Boolean(node.nextNodeId)
+    };
+  }
+
   function recomputeCaveInsets(): void {
     if (!refs) return;
     const hudRect = refs.hudEl.getBoundingClientRect();
@@ -383,7 +440,11 @@ export function createGameController(): GameController {
             ? t('action.travel')
             : k === 'node'
               ? t('action.gather')
-              : k === 'waystone'
+              : k === 'npc'
+                ? t('action.talk')
+                : k === 'lore'
+                  ? t('action.read')
+                  : k === 'waystone'
                 ? t('action.warp')
                 : k === 'hearth_warp'
                   ? t('action.warp')
@@ -427,6 +488,7 @@ export function createGameController(): GameController {
       eatVisible,
       berryCount: berries,
       craftDot: hasCraftableUpgrade(),
+      journalUnread: getUnreadJournalCount(state),
       inventoryPills: force || invKey !== lastInvKey ? pills : ui.hud.inventoryPills
     };
     if (force || invKey !== lastInvKey) lastInvKey = invKey;
@@ -459,6 +521,19 @@ export function createGameController(): GameController {
         if (subEvs.length > 0) processEvents(subEvs);
       },
       onHudSync: () => syncHud(true),
+      onOpenDialogue: (ev) => {
+        const subEvs: GameEvent[] = [];
+        const session = startDialogueSession(state, ev.dialogueId, ev.sourceKind, ev.sourceId, ev.accent, subEvs);
+        if (session) {
+          syncDialogueData(session);
+          ui.modalStack = ['dialogue'];
+          state.paused = true;
+        }
+        if (subEvs.length > 0) processEvents(subEvs);
+        syncJournalData();
+        syncHud(true);
+        saveGame();
+      },
       getGlobalMasteryStars,
       onVictory: (data) => {
         ui.victoryData = data;
@@ -475,6 +550,7 @@ export function createGameController(): GameController {
   function closeAllModals(): void {
     ui.modalStack = [];
     ui.confirmDialog = null;
+    ui.dialogueData = null;
     state.paused = false;
   }
 
@@ -483,18 +559,20 @@ export function createGameController(): GameController {
     const next = ui.modalStack.slice(0, -1);
     ui.modalStack = next;
     if (!next.includes('confirm')) ui.confirmDialog = null;
+    if (!next.includes('dialogue')) ui.dialogueData = null;
     state.paused = next.length > 0;
   }
 
   function openModal(id: ModalId): void {
     if (id === 'craft') syncCraftData();
     else if (id === 'map') syncMapData();
+    else if (id === 'journal') syncJournalData();
     else if (id === 'settings') ui.seed = state.seed;
     ui.modalStack = [id];
     state.paused = true;
   }
 
-  function toggleModal(id: Exclude<ModalId, 'victory' | 'confirm'>): void {
+  function toggleModal(id: Exclude<ModalId, 'victory' | 'confirm' | 'dialogue'>): void {
     if (ui.isTitle) return;
     if (ui.activeModal === id) {
       closeAllModals();
@@ -704,6 +782,7 @@ export function createGameController(): GameController {
       },
       onCraft: () => toggleModal('craft'),
       onMap: () => toggleModal('map'),
+      onJournal: () => toggleModal('journal'),
       onCancel: () => {
         if (state.placementMode) {
           state.placementMode = null;
@@ -971,6 +1050,55 @@ export function createGameController(): GameController {
       syncHud(true);
       syncCraftData();
       syncMapData();
+      syncJournalData();
+      if (ui.dialogueData) syncDialogueData(ui.dialogueData.session);
+    },
+    chooseDialogueOption: (choiceId: string) => {
+      const cur = ui.dialogueData?.session;
+      if (!cur) return;
+      const evs: GameEvent[] = [];
+      const next = advanceDialogueSession(state, cur, choiceId, evs);
+      if (evs.length > 0) processEvents(evs);
+      syncJournalData();
+      if (next) {
+        syncDialogueData(next);
+      } else {
+        closeAllModals();
+      }
+      syncHud(true);
+      saveGame();
+    },
+    advanceDialogue: () => {
+      const cur = ui.dialogueData?.session;
+      if (!cur) return;
+      const evs: GameEvent[] = [];
+      const next = advanceDialogueSession(state, cur, null, evs);
+      if (evs.length > 0) processEvents(evs);
+      syncJournalData();
+      if (next) {
+        syncDialogueData(next);
+      } else {
+        closeAllModals();
+      }
+      syncHud(true);
+      saveGame();
+    },
+    closeDialogue: () => {
+      closeAllModals();
+      syncHud(true);
+    },
+    markJournalEntryRead: (entryId: string) => {
+      if (markJournalEntryReadCore(state, entryId)) {
+        syncJournalData();
+        syncHud(true);
+        saveGame();
+      }
+    },
+    markAllJournalRead: () => {
+      markAllJournalReadCore(state);
+      syncJournalData();
+      syncHud(true);
+      saveGame();
     },
     updateTouchConfig: (patch: Partial<TouchConfig>) => {
       const next = inputMgr ? inputMgr.setConfig(patch) : { ...ui.touchConfig, ...patch };

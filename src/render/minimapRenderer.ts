@@ -219,6 +219,38 @@ export function renderWorldMap(
     }
   }
 
+  if (world.lorePois) {
+    for (const poi of world.lorePois) {
+      const disc = world.discovered[tileIndex(poi.tx, poi.ty, size)];
+      if (!disc && !showAllEntrances) continue;
+      const lx = (poi.tx + 0.5) * scale;
+      const ly = (poi.ty + 0.5) * scale;
+      const discoveredEntry = Boolean(state.story?.discoveredEntries?.includes(poi.entryId));
+      ctx.globalAlpha = disc ? 1 : 0.5;
+      ctx.fillStyle = discoveredEntry ? '#9c8db8' : '#d2a8ff';
+      ctx.beginPath();
+      ctx.arc(lx, ly, Math.max(2.3, scale * 1.15), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  if (world.npcs) {
+    for (const npc of world.npcs) {
+      const disc = world.discovered[tileIndex(npc.tx, npc.ty, size)];
+      if (!disc && !showAllEntrances) continue;
+      const nx = (npc.tx + 0.5) * scale;
+      const ny = (npc.ty + 0.5) * scale;
+      ctx.fillStyle = '#fff3d6';
+      ctx.beginPath();
+      ctx.arc(nx, ny, Math.max(2.8, scale * 1.3), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#49d4c2';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+  }
+
   const px = (state.player.x / OW_TILE) * scale;
   const py = (state.player.y / OW_TILE) * scale;
   ctx.fillStyle = '#ffffff';

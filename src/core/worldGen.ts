@@ -761,7 +761,9 @@ export function generateOverworld(seedInput: string = 'hearth-1', opts: { size?:
     wisps,
     bridgeTiles: new Set(),
     droppedSatchels: [],
-    isleCenters
+    isleCenters,
+    npcs: [],
+    lorePois: []
   };
 }
 

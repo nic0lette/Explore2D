@@ -272,6 +272,33 @@ export function findNearestInteractable(state: GameState): Interactable | null {
   if (bestEnt && (!bestNode || bestEntDist <= bestNodeDist + 4)) return bestEnt;
   if (bestNode) return bestNode;
 
+  let bestStory: Extract<Interactable, { kind: 'npc' | 'lore' }> | null = null;
+  let bestStoryDist: number = maxR;
+  if (world.npcs) {
+    for (const npc of world.npcs) {
+      const nx = (npc.tx + 0.5) * OW_TILE;
+      const ny = (npc.ty + 0.5) * OW_TILE;
+      const d = Math.hypot(px - nx, py - ny);
+      if (d < bestStoryDist) {
+        bestStoryDist = d;
+        bestStory = { kind: 'npc', target: npc, x: nx, y: ny, dist: d };
+      }
+    }
+  }
+  if (world.lorePois) {
+    for (const poi of world.lorePois) {
+      const lx = (poi.tx + 0.5) * OW_TILE;
+      const ly = (poi.ty + 0.5) * OW_TILE;
+      const d = Math.hypot(px - lx, py - ly);
+      if (d < bestStoryDist) {
+        bestStoryDist = d;
+        const discovered = Boolean(state.story?.discoveredEntries?.includes(poi.entryId));
+        bestStory = { kind: 'lore', target: poi, x: lx, y: ly, dist: d, discovered };
+      }
+    }
+  }
+  if (bestStory) return bestStory;
+
   if (world.portals) {
     let bestPortal: Extract<Interactable, { kind: 'portal_travel' | 'portal_repair' }> | null = null;
     let bestPortalDist = 46;
@@ -373,8 +400,10 @@ export function getPlacementTile(state: GameState, structureType: StructureType)
     const hasStruct = world.structures.some((s) => s.tx === tx && s.ty === ty);
     const hasEnt = world.entrances.some((e) => Math.abs(e.tx - tx) <= 1 && Math.abs(e.ty - ty) <= 1);
     const hasPortal = (world.portals || []).some((p) => Math.abs(p.tx - tx) <= 1 && Math.abs(p.ty - ty) <= 1);
+    const hasNpc = (world.npcs || []).some((n) => n.tx === tx && n.ty === ty);
+    const hasLore = (world.lorePois || []).some((p) => p.tx === tx && p.ty === ty);
     const hasNode = Boolean(world.nodeAt.get(idx) && !world.nodeAt.get(idx)!.depleted);
-    valid = isLand && !hasStruct && !hasEnt && !hasPortal && !hasNode;
+    valid = isLand && !hasStruct && !hasEnt && !hasPortal && !hasNpc && !hasLore && !hasNode;
   }
 
   return { tx, ty, valid, biome };

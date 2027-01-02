@@ -77,6 +77,110 @@ export interface StoryState {
   seenDialogues: string[];
 }
 
+export type NpcRole = 'keeper' | 'archivist' | 'stargazer';
+
+export type LorePoiKind = 'tablet' | 'lantern_post' | 'cairn';
+
+export type JournalCategory = 'mystery' | 'field_notes';
+
+export interface WorldNpc {
+  id: string;
+  role: NpcRole;
+  nameKey: string;
+  titleKey: string;
+  tx: number;
+  ty: number;
+  islandId: IslandId;
+  accent: string;
+  cloakColor: string;
+  dialogueId: string;
+}
+
+export interface LorePoi {
+  id: string;
+  kind: LorePoiKind;
+  titleKey: string;
+  entryId: string;
+  dialogueId: string;
+  tx: number;
+  ty: number;
+  islandId: IslandId;
+  accent: string;
+}
+
+export interface StoryCondition {
+  flag?: string;
+  flagEquals?: StoryFlagValue;
+  notFlag?: string;
+  hasGear?: GearId;
+  minHearthLevel?: number;
+  hasSunstone?: boolean;
+  unlockedIsland?: IslandId;
+  minClearedDungeons?: number;
+  minShrinesSolved?: number;
+  hasEntry?: string;
+  questStatus?: { id: string; status: QuestStatus };
+}
+
+export interface StoryEffect {
+  setFlag?: { key: string; value: StoryFlagValue };
+  unlockEntry?: string;
+  startQuest?: string;
+  advanceQuest?: { id: string; stepIndex: number };
+  completeQuest?: string;
+  grantResource?: ResourceCost;
+}
+
+export interface DialogueChoice {
+  id: string;
+  labelKey: string;
+  nextNodeId: string | null;
+  condition?: StoryCondition;
+  effects?: readonly StoryEffect[];
+}
+
+export interface DialogueNode {
+  id: string;
+  speakerKey: string;
+  speakerTitleKey?: string;
+  textKey: string;
+  nextNodeId?: string | null;
+  effects?: readonly StoryEffect[];
+  choices?: readonly DialogueChoice[];
+}
+
+export interface DialogueScript {
+  id: string;
+  entryNodes: ReadonlyArray<{ nodeId: string; condition?: StoryCondition }>;
+  nodes: Record<string, DialogueNode>;
+}
+
+export interface ActiveDialogueSession {
+  dialogueId: string;
+  nodeId: string;
+  sourceKind: 'npc' | 'lore';
+  sourceId: string;
+  accent: string;
+}
+
+export interface JournalEntryDef {
+  id: string;
+  category: JournalCategory;
+  titleKey: string;
+  subtitleKey: string;
+  bodyKey: string;
+  islandId?: IslandId;
+  order: number;
+}
+
+export interface QuestDef {
+  id: string;
+  titleKey: string;
+  summaryKey: string;
+  steps: ReadonlyArray<{ id: string; textKey: string }>;
+  order: number;
+}
+
 export type SceneKind = 'overworld' | 'dungeon';
 
 export type DayPhase = 'day' | 'dusk' | 'night';
@@ -256,6 +360,8 @@ export interface WorldState {
   bridgeTiles: Set<number>;
   droppedSatchels: DroppedSatchel[];
   isleCenters: IsleCenter[];
+  npcs: WorldNpc[];
+  lorePois: LorePoi[];
 }
 
 export interface ReachabilityReport {
@@ -529,6 +635,8 @@ export interface PlayerState {
 
 export type Interactable =
   | { kind: 'satchel'; target: DroppedSatchel; x: number; y: number; dist: number }
+  | { kind: 'npc'; target: WorldNpc; x: number; y: number; dist: number }
+  | { kind: 'lore'; target: LorePoi; x: number; y: number; dist: number; discovered: boolean }
   | { kind: 'entrance'; target: DungeonEntrance; x: number; y: number; dist: number; cleared: boolean }
   | { kind: 'node'; target: WorldNode; x: number; y: number; dist: number }
   | { kind: 'portal_travel'; target: Portal; x: number; y: number; dist: number }
@@ -674,6 +782,7 @@ export interface DashVisualState {
 export interface InputCallbacks {
   onCraft?: (() => void) | null;
   onMap?: (() => void) | null;
+  onJournal?: (() => void) | null;
   onCancel?: (() => void) | null;
   onAnyInput?: (() => void) | null;
   onTap?: ((x: number, y: number) => void) | null;
@@ -790,7 +899,10 @@ export type GameEvent =
   | { type: 'eat'; item: ResourceId; x: number; y: number }
   | { type: 'portal_repaired'; portal: Portal; targetIslandId: IslandId; x: number; y: number }
   | { type: 'portal_need_resources'; portal: Portal; missing: ResourceCost }
-  | { type: 'island_travel'; fromIslandId: IslandId; islandId: IslandId; climate: ClimateType };
+  | { type: 'island_travel'; fromIslandId: IslandId; islandId: IslandId; climate: ClimateType }
+  | { type: 'open_dialogue'; dialogueId: string; sourceKind: 'npc' | 'lore'; sourceId: string; accent: string; x: number; y: number }
+  | { type: 'journal_unlock'; entryId: string; titleKey: string; x?: number; y?: number }
+  | { type: 'quest_update'; questId: string; titleKey: string; status: QuestStatus };
 
 export interface CaveRenderInsets {
   top?: number;

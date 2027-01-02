@@ -8,6 +8,8 @@
   import CraftSheet from './CraftSheet.svelte';
   import MapModal from './MapModal.svelte';
   import SettingsModal from './SettingsModal.svelte';
+  import JournalModal from './JournalModal.svelte';
+  import DialogueBox from './DialogueBox.svelte';
   import VictoryModal from './VictoryModal.svelte';
   import ConfirmModal from './ConfirmModal.svelte';
 
@@ -79,6 +81,10 @@
   <MapModal {controller} />
 {:else if ui.activeModal === 'settings'}
   <SettingsModal {controller} />
+{:else if ui.activeModal === 'journal'}
+  <JournalModal {controller} />
+{:else if ui.activeModal === 'dialogue'}
+  <DialogueBox {controller} />
 {:else if ui.activeModal === 'victory'}
   <VictoryModal {controller} />
 {:else if ui.activeModal === 'confirm'}

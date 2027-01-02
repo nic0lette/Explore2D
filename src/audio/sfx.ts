@@ -181,6 +181,18 @@ export function createAudio(): AudioSystem {
         tone(240, 0.11, 'triangle', 0.055, 200);
         tone(190, 0.14, 'triangle', 0.05, 165, 0.09);
         break;
+      case 'open_dialogue':
+        tone(440, 0.12, 'sine', 0.055, 523.25);
+        break;
+      case 'journal_unlock':
+        tone(523.25, 0.15, 'triangle', 0.07);
+        tone(659.25, 0.18, 'triangle', 0.07, null, 0.06);
+        tone(783.99, 0.24, 'sine', 0.075, null, 0.13);
+        break;
+      case 'quest_update':
+        tone(392.0, 0.18, 'triangle', 0.075);
+        tone(523.25, 0.24, 'sine', 0.08, null, 0.08);
+        break;
       case 'rescue':
         tone(280, 0.25, 'sine', 0.06, 170);
         break;

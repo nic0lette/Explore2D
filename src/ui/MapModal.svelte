@@ -76,6 +76,8 @@
 
     <div class="map-legend">
       <span><i class="dot fire"></i>{i18n.t('map.legend.camp')}</span>
+      <span><i class="dot npc"></i>{i18n.t('map.legend.guide')}</span>
+      <span><i class="dot lore"></i>{i18n.t('map.legend.lore')}</span>
       <span><i class="dot portal"></i>{i18n.t('map.legend.portal')}</span>
       <span><i class="dot shrine"></i>{i18n.t('map.legend.shrine')}</span>
       <span><i class="dot t1"></i>{i18n.t('map.legend.t1')}</span>
@@ -120,6 +122,8 @@
   }
 
   .dot.fire { background: #ff8c3a; }
+  .dot.npc { background: #fff3d6; box-shadow: 0 0 0 1.5px #49d4c2 inset; }
+  .dot.lore { background: #d2a8ff; }
   .dot.portal { background: #5ef2db; box-shadow: 0 0 0 1.5px #ffe07a inset; }
   .dot.shrine { background: #b89cff; }
   .dot.t1 { background: #f0a83f; }

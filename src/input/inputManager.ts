@@ -670,6 +670,8 @@ export function createInputManager(
       uiCallbacks.onCraft?.();
     } else if (code === 'KeyM') {
       uiCallbacks.onMap?.();
+    } else if (code === 'KeyJ') {
+      uiCallbacks.onJournal?.();
     } else if (code === 'Escape') {
       uiCallbacks.onCancel?.();
     }

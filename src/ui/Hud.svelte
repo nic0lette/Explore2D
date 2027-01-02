@@ -60,6 +60,10 @@
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
         <span id="craft-dot" class={['notif-dot', { hidden: !ui.hud.craftDot }]}></span>
       </button>
+      <button id="btn-journal" class="icon-btn" type="button" aria-label={i18n.t('hud.journalAria')} title={i18n.t('hud.journalTitle')} onclick={() => controller.toggleModal('journal')}>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+        <span id="journal-dot" class={['notif-dot journal', { hidden: ui.hud.journalUnread <= 0 }]}></span>
+      </button>
       <button id="btn-map" class="icon-btn" type="button" aria-label={i18n.t('hud.mapAria')} title={i18n.t('hud.mapTitle')} onclick={() => controller.toggleModal('map')}>
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
       </button>
@@ -299,6 +303,25 @@
     border-radius: 50%;
     background: var(--amber);
     box-shadow: 0 0 0 2px #1d2420;
+  }
+
+  .notif-dot.journal {
+    background: #d2a8ff;
+  }
+
+  @media (max-width: 430px) {
+    .hud-buttons {
+      gap: 4px;
+    }
+    .hud-buttons .icon-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+    }
+    .status-card {
+      min-width: 124px;
+      max-width: calc(100vw - 224px);
+    }
   }
 
   .minimap-wrap {

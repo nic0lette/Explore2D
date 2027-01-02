@@ -31,6 +31,7 @@ import {
   migrateSavePayload,
   sanitizeStoryState
 } from './saveMigrations.ts';
+import { syncStoryProgressFromEvents } from './storyEngine.ts';
 import type {
   ActionResult,
   DungeonEntrance,
@@ -286,6 +287,8 @@ export function repairPortal(state: GameState, portal: Portal | null | undefined
     x: px,
     y: py
   });
+  const storyEvs = syncStoryProgressFromEvents(state, events);
+  if (storyEvs.length > 0) events.push(...storyEvs);
   return { ok: true, action: 'portal_repaired', targetIslandId: portal.targetIslandId };
 }
 
@@ -331,6 +334,8 @@ function executeIslandTravel(state: GameState, targetIslandId: IslandId, events:
     islandId: targetIslandId,
     climate: nextWorld.climate
   });
+  const storyEvs = syncStoryProgressFromEvents(state, events);
+  if (storyEvs.length > 0) events.push(...storyEvs);
 }
 
 export function travelToIsland(
@@ -374,6 +379,8 @@ export function enterDungeonInstant(state: GameState, entrance: DungeonEntrance,
   state.player.autoInteract = null;
   state.player.autoExitLock = null;
   events.push({ type: 'enter_dungeon', entrance, dungeon: dg, style: 'drift', isMasteryRun: dg.isMasteryRun });
+  const storyEvs = syncStoryProgressFromEvents(state, events);
+  if (storyEvs.length > 0) events.push(...storyEvs);
 }
 
 export function exitDungeonInstant(state: GameState, events: GameEvent[] = []): void {
@@ -437,6 +444,32 @@ export function triggerAction(
     const res = gatherNode(state, inter.target, events, { fromDash: false });
     state.interactable = findNearestInteractable(state);
     return { ok: true, action: 'gather', resource: res.resource, amount: res.amount };
+  }
+
+  if (inter.kind === 'npc') {
+    events.push({
+      type: 'open_dialogue',
+      dialogueId: inter.target.dialogueId,
+      sourceKind: 'npc',
+      sourceId: inter.target.id,
+      accent: inter.target.accent,
+      x: inter.x,
+      y: inter.y
+    });
+    return { ok: true, action: 'open_dialogue' };
+  }
+
+  if (inter.kind === 'lore') {
+    events.push({
+      type: 'open_dialogue',
+      dialogueId: inter.target.dialogueId,
+      sourceKind: 'lore',
+      sourceId: inter.target.id,
+      accent: inter.target.accent,
+      x: inter.x,
+      y: inter.y
+    });
+    return { ok: true, action: 'open_dialogue' };
   }
 
   if (inter.kind === 'entrance') {
@@ -662,6 +695,11 @@ export function stepGame(state: GameState, dt: number, input: InputSnapshot = {}
     if (events.some((e) => e.type === 'dungeon_rescue')) {
       performCozyRescue(state, events, 'exhausted_in_dungeon');
     }
+  }
+
+  if (events.length > 0) {
+    const storyEvs = syncStoryProgressFromEvents(state, events);
+    if (storyEvs.length > 0) events.push(...storyEvs);
   }
 
   return events;

@@ -27,6 +27,7 @@ import {
   placeIslandShrine,
   spawnBoxWisps
 } from './worldGenHelpers.ts';
+import { placeIslandStoryPois } from './storyEngine.ts';
 import type {
   BfsScratch,
   BiomeId,
@@ -396,7 +397,9 @@ function generateAmberAtoll(worldSeed: string, opts: { size?: number } = {}): Wo
     wisps,
     bridgeTiles,
     droppedSatchels: [],
-    isleCenters: []
+    isleCenters: [],
+    npcs: [],
+    lorePois: []
   };
 }
 
@@ -660,7 +663,9 @@ function generateRimeCrag(worldSeed: string, opts: { size?: number } = {}): Worl
     wisps,
     bridgeTiles,
     droppedSatchels: [],
-    isleCenters: []
+    isleCenters: [],
+    npcs: [],
+    lorePois: []
   };
 }
 
@@ -669,10 +674,12 @@ export function generateIsland(
   islandId: IslandId = 'hearth_isle',
   opts: { size?: number } = {}
 ): WorldState {
-  if (islandId === 'amber_atoll') return generateAmberAtoll(worldSeed, opts);
-  if (islandId === 'rime_crag') return generateRimeCrag(worldSeed, opts);
-  const world = generateOverworld(worldSeed, opts);
-  return placeHearthIslePortal(world);
+  let world: WorldState;
+  if (islandId === 'amber_atoll') world = generateAmberAtoll(worldSeed, opts);
+  else if (islandId === 'rime_crag') world = generateRimeCrag(worldSeed, opts);
+  else world = placeHearthIslePortal(generateOverworld(worldSeed, opts));
+  placeIslandStoryPois(world);
+  return world;
 }
 
 export function getIslandReachabilityReport(world: WorldState): ReachabilityReport {

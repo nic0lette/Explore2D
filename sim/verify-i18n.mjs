@@ -21,6 +21,13 @@ import { HEARTH_TIERS, RESOURCE_META, TIER_INFO } from '../src/core/constants.ts
 import { RECIPES } from '../src/core/recipes.ts';
 import { ISLAND_DEFS } from '../src/core/islands.ts';
 import { BIOME_DEFS } from '../src/data/biomes.ts';
+import {
+  DIALOGUES,
+  JOURNAL_ENTRIES,
+  LORE_POI_SPECS,
+  NPC_SPECS,
+  STORY_QUESTS
+} from '../src/data/story.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -151,6 +158,37 @@ for (const isl of Object.values(ISLAND_DEFS)) {
   registryChecks.push(['ISLAND_DEFS', isl.climateKey]);
   registryChecks.push(['ISLAND_DEFS', isl.taglineKey]);
   registryChecks.push(['ISLAND_DEFS', isl.unlockHintKey]);
+}
+for (const npc of NPC_SPECS) {
+  registryChecks.push(['NPC_SPECS', npc.nameKey]);
+  registryChecks.push(['NPC_SPECS', npc.titleKey]);
+}
+for (const poi of LORE_POI_SPECS) {
+  registryChecks.push(['LORE_POI_SPECS', poi.titleKey]);
+}
+for (const entry of JOURNAL_ENTRIES) {
+  registryChecks.push(['JOURNAL_ENTRIES', entry.titleKey]);
+  registryChecks.push(['JOURNAL_ENTRIES', entry.subtitleKey]);
+  registryChecks.push(['JOURNAL_ENTRIES', entry.bodyKey]);
+}
+for (const quest of STORY_QUESTS) {
+  registryChecks.push(['STORY_QUESTS', quest.titleKey]);
+  registryChecks.push(['STORY_QUESTS', quest.summaryKey]);
+  for (const step of quest.steps) {
+    registryChecks.push(['STORY_QUESTS', step.textKey]);
+  }
+}
+for (const script of Object.values(DIALOGUES)) {
+  for (const node of Object.values(script.nodes)) {
+    registryChecks.push(['DIALOGUES', node.speakerKey]);
+    if (node.speakerTitleKey) registryChecks.push(['DIALOGUES', node.speakerTitleKey]);
+    registryChecks.push(['DIALOGUES', node.textKey]);
+    if (node.choices) {
+      for (const ch of node.choices) {
+        registryChecks.push(['DIALOGUES', ch.labelKey]);
+      }
+    }
+  }
 }
 for (const [source, key] of registryChecks) {
   assert.ok(

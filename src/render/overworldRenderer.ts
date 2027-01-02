@@ -15,24 +15,27 @@ import { tileIndex, inBounds } from '../core/worldGen.ts';
 import { getPlacementTile } from '../core/overworldSim.ts';
 import { ISLAND_DEFS } from '../core/islands.ts';
 import { BIOME_DEFS } from '../data/biomes.ts';
+import { hasNpcNewDialogue } from '../core/storyEngine.ts';
 import { t as translate, tKey } from '../i18n/core.ts';
 import type {
   BiomeId,
   ChimeShrine,
   DungeonEntrance,
   GameState,
+  LorePoi,
   OverworldWisp,
   ParticleSystem,
   Portal,
   ShrineStone,
   Structure,
-  WorldNode
+  WorldNode,
+  WorldNpc
 } from '../core/types.ts';
 
 interface DrawEntry {
   y: number;
-  kind: 0 | 1 | 2 | 3 | 4 | 5 | 6;
-  ref: WorldNode | Structure | DungeonEntrance | ShrineStone | OverworldWisp | Portal | null;
+  kind: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  ref: WorldNode | Structure | DungeonEntrance | ShrineStone | OverworldWisp | Portal | WorldNpc | LorePoi | null;
   ref2: ChimeShrine | null;
 }
 
@@ -610,6 +613,182 @@ export function createOverworldRenderer(): OverworldRenderer {
     ctx.fillText(badgeText, x, y - 29);
   }
 
+  function drawNpc(ctx: CanvasRenderingContext2D, npc: WorldNpc, state: GameState, t: number): void {
+    const x = (npc.tx + 0.5) * OW_TILE;
+    const y = (npc.ty + 0.5) * OW_TILE;
+    const bob = Math.sin(t * 2.4 + npc.tx * 0.7) * 1.4;
+    const hasNew = hasNpcNewDialogue(state, npc);
+
+    ctx.fillStyle = 'rgba(15, 22, 16, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 8, 9.5, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(x, y - bob);
+
+    // Subtle companion aura ring
+    ctx.strokeStyle = npc.accent + '66';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(0, 6, 13, 6, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Cloak & body
+    ctx.fillStyle = npc.cloakColor;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 8.8, 9.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Scarf accent
+    ctx.strokeStyle = npc.accent;
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-6, -3);
+    ctx.quadraticCurveTo(0, -1, 6, -3);
+    ctx.stroke();
+
+    // Face
+    ctx.fillStyle = '#f9e1c6';
+    ctx.beginPath();
+    ctx.arc(0, -9, 7, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Role headwear
+    ctx.fillStyle = npc.role === 'stargazer' ? '#2c3d59' : npc.role === 'archivist' ? '#6e3d30' : '#4a3c32';
+    ctx.beginPath();
+    ctx.arc(0, -12, 6.2, Math.PI, 0, false);
+    ctx.fill();
+    if (npc.role === 'keeper') {
+      ctx.beginPath();
+      ctx.ellipse(0, -12.5, 9.5, 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (npc.role === 'stargazer') {
+      ctx.fillStyle = '#ffe58a';
+      ctx.beginPath();
+      ctx.arc(0, -18, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Friendly eyes
+    ctx.fillStyle = '#252924';
+    ctx.beginPath();
+    ctx.arc(-2.1, -8.3, 1.2, 0, Math.PI * 2);
+    ctx.arc(2.1, -8.3, 1.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Role prop
+    if (npc.role === 'keeper') {
+      ctx.fillStyle = '#ffcf66';
+      ctx.beginPath();
+      ctx.arc(9.5, -1, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (npc.role === 'archivist') {
+      ctx.fillStyle = '#f2e3bc';
+      ctx.fillRect(6, -3, 5.5, 7);
+      ctx.strokeStyle = '#6e3d30';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(6, -3, 5.5, 7);
+    } else {
+      ctx.strokeStyle = '#d4e8ff';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(8, 5);
+      ctx.lineTo(10, -11);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Overhead name/quest badge
+    const label = hasNew ? `! ${tKey(npc.nameKey)}` : tKey(npc.nameKey);
+    ctx.font = '800 9px "Nunito", system-ui, sans-serif';
+    const badgeW = Math.max(38, Math.ceil(ctx.measureText(label).width) + 12);
+    const by = y - 28 - (hasNew ? Math.abs(Math.sin(t * 3.8)) * 3 : 0);
+    ctx.fillStyle = 'rgba(20, 26, 22, 0.86)';
+    ctx.beginPath();
+    ctx.roundRect(x - badgeW / 2, by - 7, badgeW, 14, 7);
+    ctx.fill();
+    ctx.fillStyle = hasNew ? '#ffe07a' : '#e6dfd0';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x, by);
+  }
+
+  function drawLorePoi(ctx: CanvasRenderingContext2D, poi: LorePoi, state: GameState, t: number): void {
+    const x = (poi.tx + 0.5) * OW_TILE;
+    const y = (poi.ty + 0.5) * OW_TILE;
+    const discovered = Boolean(state.story?.discoveredEntries?.includes(poi.entryId));
+    const pulse = 0.72 + 0.28 * Math.sin(t * 3.2 + poi.tx * 0.9);
+
+    ctx.fillStyle = 'rgba(18, 22, 18, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 8, 12, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (!discovered) {
+      ctx.fillStyle = poi.accent + '36';
+      ctx.beginPath();
+      ctx.arc(x, y - 3, 18 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (poi.kind === 'tablet') {
+      ctx.fillStyle = discovered ? '#6e767c' : '#7b8794';
+      ctx.beginPath();
+      ctx.roundRect(x - 9, y - 16, 18, 24, [8, 8, 3, 3]);
+      ctx.fill();
+      ctx.strokeStyle = discovered ? '#a2acb5' : poi.accent;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(x, y - 10);
+      ctx.lineTo(x, y + 2);
+      ctx.moveTo(x - 4, y - 6);
+      ctx.lineTo(x + 4, y - 6);
+      ctx.stroke();
+    } else if (poi.kind === 'lantern_post') {
+      ctx.strokeStyle = '#6e4f34';
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x - 3, y + 8);
+      ctx.lineTo(x - 3, y - 14);
+      ctx.lineTo(x + 6, y - 14);
+      ctx.stroke();
+      ctx.fillStyle = discovered ? '#ffd880' : poi.accent;
+      ctx.beginPath();
+      ctx.arc(x + 6, y - 9, 4.5 * (discovered ? 1 : pulse), 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // cairn
+      ctx.fillStyle = '#737c80';
+      ctx.beginPath();
+      ctx.ellipse(x, y + 5, 9, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#8b9499';
+      ctx.beginPath();
+      ctx.ellipse(x, y - 1, 6.5, 3.8, 0.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = discovered ? '#b0bcc2' : poi.accent;
+      ctx.beginPath();
+      ctx.arc(x, y - 7, 3.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (!discovered) {
+      const by = y - 26 - Math.abs(Math.sin(t * 3.4 + poi.ty)) * 2.5;
+      ctx.fillStyle = 'rgba(20, 24, 24, 0.86)';
+      ctx.beginPath();
+      ctx.roundRect(x - 9, by - 7, 18, 14, 7);
+      ctx.fill();
+      ctx.fillStyle = poi.accent;
+      ctx.font = '800 10px "Nunito", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('!', x, by);
+    }
+  }
+
   function drawWisp(ctx: CanvasRenderingContext2D, ws: OverworldWisp, t: number): void {
     const bob = Math.sin(t * 4.2 + ws.phase) * 4;
     const x = ws.x;
@@ -1022,6 +1201,18 @@ export function createOverworldRenderer(): OverworldRenderer {
         pushDraw((pt.ty + 0.5) * OW_TILE + 2, 6, pt);
       }
     }
+    if (world.npcs) {
+      for (const npc of world.npcs) {
+        if (npc.tx < minTx - 2 || npc.tx > maxTx + 2 || npc.ty < minTy - 2 || npc.ty > maxTy + 2) continue;
+        pushDraw((npc.ty + 0.5) * OW_TILE + 3, 7, npc);
+      }
+    }
+    if (world.lorePois) {
+      for (const poi of world.lorePois) {
+        if (poi.tx < minTx - 2 || poi.tx > maxTx + 2 || poi.ty < minTy - 2 || poi.ty > maxTy + 2) continue;
+        pushDraw((poi.ty + 0.5) * OW_TILE + 1, 8, poi);
+      }
+    }
     if (!isTitle) {
       pushDraw(state.player.y + 4, 5, null);
     }
@@ -1041,6 +1232,10 @@ export function createOverworldRenderer(): OverworldRenderer {
         drawWisp(ctx, it.ref as OverworldWisp, t);
       } else if (it.kind === 6) {
         drawPortal(ctx, it.ref as Portal, t);
+      } else if (it.kind === 7) {
+        drawNpc(ctx, it.ref as WorldNpc, state, t);
+      } else if (it.kind === 8) {
+        drawLorePoi(ctx, it.ref as LorePoi, state, t);
       } else {
         drawPlayer(ctx, state, t);
       }
@@ -1137,6 +1332,16 @@ export function createOverworldRenderer(): OverworldRenderer {
         if (world.portals) {
           for (const pt of world.portals) {
             punchLight((pt.tx + 0.5) * OW_TILE, (pt.ty + 0.5) * OW_TILE, pt.repaired ? 148 : 88);
+          }
+        }
+        if (world.npcs) {
+          for (const npc of world.npcs) {
+            punchLight((npc.tx + 0.5) * OW_TILE, (npc.ty + 0.5) * OW_TILE, 95);
+          }
+        }
+        if (world.lorePois) {
+          for (const poi of world.lorePois) {
+            punchLight((poi.tx + 0.5) * OW_TILE, (poi.ty + 0.5) * OW_TILE, 72);
           }
         }
         if (world.shrines) {

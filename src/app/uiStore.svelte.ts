@@ -4,6 +4,7 @@
  */
 
 import type {
+  ActiveDialogueSession,
   GameMode,
   GearState,
   Inventory,
@@ -12,6 +13,7 @@ import type {
   ResourceId,
   SaveSlotId,
   SceneKind,
+  StoryQuestState,
   TouchConfig
 } from '../core/types.ts';
 import { t } from '../i18n/core.ts';
@@ -19,7 +21,28 @@ import { DEFAULT_TOUCH_CONFIG } from '../input/inputManager.ts';
 import type { SavedSlotMeta, SaveSlotEntry } from './persistence.ts';
 import type { VictoryData } from './feedback.ts';
 
-export type ModalId = 'craft' | 'map' | 'settings' | 'victory' | 'confirm';
+export type ModalId = 'craft' | 'map' | 'settings' | 'journal' | 'dialogue' | 'victory' | 'confirm';
+
+export interface DialogueViewChoice {
+  id: string;
+  label: string;
+}
+
+export interface DialogueViewState {
+  session: ActiveDialogueSession;
+  speaker: string;
+  speakerTitle: string;
+  text: string;
+  accent: string;
+  choices: DialogueViewChoice[];
+  hasNext: boolean;
+}
+
+export interface JournalViewState {
+  quests: Record<string, StoryQuestState>;
+  discoveredEntries: string[];
+  readEntries: string[];
+}
 
 export interface ConfirmDialogState {
   title: string;
@@ -55,6 +78,7 @@ export interface HudState {
   eatVisible: boolean;
   berryCount: number;
   craftDot: boolean;
+  journalUnread: number;
   inventoryPills: InventoryPill[];
 }
 
@@ -120,7 +144,16 @@ export function createUiStore(
     eatVisible: false,
     berryCount: 0,
     craftDot: false,
+    journalUnread: 0,
     inventoryPills: []
+  });
+
+  let dialogueData = $state<DialogueViewState | null>(null);
+
+  let journalData = $state<JournalViewState>({
+    quests: {},
+    discoveredEntries: [],
+    readEntries: []
   });
 
   let craftData = $state<CraftData>({
@@ -224,7 +257,13 @@ export function createUiStore(
     set craftData(v: CraftData) { craftData = v; },
 
     get mapData() { return mapData; },
-    set mapData(v: MapData) { mapData = v; }
+    set mapData(v: MapData) { mapData = v; },
+
+    get dialogueData() { return dialogueData; },
+    set dialogueData(v: DialogueViewState | null) { dialogueData = v; },
+
+    get journalData() { return journalData; },
+    set journalData(v: JournalViewState) { journalData = v; }
   };
 }
 
