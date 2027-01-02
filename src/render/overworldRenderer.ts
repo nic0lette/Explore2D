@@ -3,20 +3,17 @@
  */
 
 import {
-  WORLD_SIZE,
-  OW_TILE,
   BIOME,
+  OW_TILE,
   RESOURCE,
   STRUCTURE,
   TIER_INFO,
-  WEATHER_TYPES
+  WEATHER_TYPES,
+  WORLD_SIZE
 } from '../core/constants.ts';
-import { tileIndex, inBounds } from '../core/worldGen.ts';
-import { getPlacementTile } from '../core/overworldSim.ts';
 import { ISLAND_DEFS } from '../core/islands.ts';
-import { BIOME_DEFS } from '../data/biomes.ts';
-import { hasNpcNewDialogue } from '../core/storyEngine.ts';
-import { t as translate, tKey } from '../i18n/core.ts';
+import { getPlacementTile } from '../core/overworldSim.ts';
+import { hasNpcNewDialogue, isLorePoiRead } from '../core/storyEngine.ts';
 import type {
   BiomeId,
   ChimeShrine,
@@ -24,36 +21,34 @@ import type {
   GameState,
   LorePoi,
   OverworldWisp,
-  ParticleSystem,
   Portal,
   ShrineStone,
   Structure,
   WorldNode,
-  WorldNpc
+  WorldNpc,
+  WorldState
 } from '../core/types.ts';
+import { inBounds, tileIndex } from '../core/worldGen.ts';
+import { BIOME_DEFS } from '../data/biomes.ts';
+import { tKey, t as translate } from '../i18n/core.ts';
+import { CANVAS_SANS_FONT, createLabelMeasureCache, drawRoundRect, makeRadialSprite } from './canvasUtils.ts';
+import { createOverworldTerrainCache } from './overworldTerrainCache.ts';
+import type { ParticleSystem } from './renderTypes.ts';
 
 interface DrawEntry {
   y: number;
   kind: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
-  ref: WorldNode | Structure | DungeonEntrance | ShrineStone | OverworldWisp | Portal | WorldNpc | LorePoi | null;
+  ref:
+    | WorldNode
+    | Structure
+    | DungeonEntrance
+    | ShrineStone
+    | OverworldWisp
+    | Portal
+    | WorldNpc
+    | LorePoi
+    | null;
   ref2: ChimeShrine | null;
-}
-
-function makeRadialSprite(pxSize: number, stops: ReadonlyArray<readonly [number, string]>): HTMLCanvasElement | null {
-  if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas');
-  c.width = pxSize;
-  c.height = pxSize;
-  const gctx = c.getContext('2d');
-  if (!gctx) return null;
-  const r = pxSize / 2;
-  const g = gctx.createRadialGradient(r, r, 0, r, r, r);
-  for (let i = 0; i < stops.length; i++) {
-    g.addColorStop(stops[i][0], stops[i][1]);
-  }
-  gctx.fillStyle = g;
-  gctx.fillRect(0, 0, pxSize, pxSize);
-  return c;
 }
 
 function compareDrawY(a: DrawEntry, b: DrawEntry): number {
@@ -100,6 +95,10 @@ export function createOverworldRenderer(): OverworldRenderer {
     [0.6, 'rgba(255, 224, 122, 0.16)'],
     [1, 'rgba(94, 242, 219, 0)']
   ]);
+  const terrainCache = createOverworldTerrainCache();
+  const labelCache = createLabelMeasureCache();
+  const labelFont = `800 9px ${CANVAS_SANS_FONT}`;
+  const poiBangFont = `800 10px ${CANVAS_SANS_FONT}`;
   let chillGrad: CanvasGradient | null = null;
   let chillGradW = 0;
   let chillGradH = 0;
@@ -107,7 +106,7 @@ export function createOverworldRenderer(): OverworldRenderer {
   let camY = 0;
   let camInit = false;
   let lastT: number | null = null;
-  let lastIslandId: string | null = null;
+  let lastWorldRef: WorldState | null = null;
   const drawList: DrawEntry[] = [];
   const drawPool: DrawEntry[] = [];
   let drawPoolCount = 0;
@@ -131,7 +130,12 @@ export function createOverworldRenderer(): OverworldRenderer {
     drawList.push(it);
   }
 
-  function drawResourceNode(ctx: CanvasRenderingContext2D, node: WorldNode, t: number, biome: number = BIOME.MEADOW): void {
+  function drawResourceNode(
+    ctx: CanvasRenderingContext2D,
+    node: WorldNode,
+    t: number,
+    biome: number = BIOME.MEADOW
+  ): void {
     const x = (node.tx + 0.5) * OW_TILE;
     const y = (node.ty + 0.5) * OW_TILE;
     const sway = Math.sin(t * 2 + node.tx * 0.9 + node.ty * 0.7) * 1.4;
@@ -166,7 +170,14 @@ export function createOverworldRenderer(): OverworldRenderer {
         const ty = y - 12;
         ctx.strokeStyle = '#4e9144';
         ctx.lineWidth = 3.2;
-        for (const [fx, fy] of [[-12, -1], [-8, -8], [1, -9], [10, -6], [12, 2], [-3, 3]]) {
+        for (const [fx, fy] of [
+          [-12, -1],
+          [-8, -8],
+          [1, -9],
+          [10, -6],
+          [12, 2],
+          [-3, 3]
+        ]) {
           ctx.beginPath();
           ctx.moveTo(tx, ty);
           ctx.quadraticCurveTo(tx + fx * 0.6, ty + fy - 3, tx + fx, ty + fy + 3);
@@ -203,7 +214,7 @@ export function createOverworldRenderer(): OverworldRenderer {
         ctx.beginPath();
         ctx.arc(x + sway * 0.7, y - 8, 11.5, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = isBog ? '#4e8068' : (node.variant === 0 ? '#5c944c' : '#6aa356');
+        ctx.fillStyle = isBog ? '#4e8068' : node.variant === 0 ? '#5c944c' : '#6aa356';
         ctx.beginPath();
         ctx.arc(x - 2 + sway, y - 10, 8.5, 0, Math.PI * 2);
         ctx.fill();
@@ -235,7 +246,12 @@ export function createOverworldRenderer(): OverworldRenderer {
       ctx.arc(x - 2 + sway * 0.4, y - 1, 7.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = isHot ? '#f59f3d' : isCold ? '#7ad2ff' : '#eb5d6c';
-      for (const [bx, by] of [[-4, -2], [3, -1], [0, 4], [4, 4]]) {
+      for (const [bx, by] of [
+        [-4, -2],
+        [3, -1],
+        [0, 4],
+        [4, 4]
+      ]) {
         ctx.beginPath();
         ctx.arc(x + bx + sway * 0.3, y + by, 2.7, 0, Math.PI * 2);
         ctx.fill();
@@ -274,7 +290,11 @@ export function createOverworldRenderer(): OverworldRenderer {
       ctx.ellipse(x, y + 2, 9, 6.5, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#5ee8d4';
-      for (const [ox, oy] of [[-4, 0], [3, -2], [1, 4]]) {
+      for (const [ox, oy] of [
+        [-4, 0],
+        [3, -2],
+        [1, 4]
+      ]) {
         ctx.beginPath();
         ctx.arc(x + ox, y + oy, 3, 0, Math.PI * 2);
         ctx.fill();
@@ -308,7 +328,7 @@ export function createOverworldRenderer(): OverworldRenderer {
 
     if (st.type === STRUCTURE.HEARTH || st.type === STRUCTURE.CAMPFIRE) {
       const isHearth = st.type === STRUCTURE.HEARTH;
-      const lvl = isHearth ? (hearthLevel || 1) : 1;
+      const lvl = isHearth ? hearthLevel || 1 : 1;
       const rRing = isHearth ? 16 : 12;
       const flick = 0.92 + 0.1 * Math.sin(t * 9 + st.tx);
       const auraR = (isHearth ? 58 + lvl * 18 : 50) * flick;
@@ -340,7 +360,13 @@ export function createOverworldRenderer(): OverworldRenderer {
         const ang = (i / stones) * Math.PI * 2;
         ctx.fillStyle = i % 2 ? '#8f9691' : '#7a827d';
         ctx.beginPath();
-        ctx.arc(x + Math.cos(ang) * rRing, y + Math.sin(ang) * rRing * 0.78, isHearth ? 5 : 4, 0, Math.PI * 2);
+        ctx.arc(
+          x + Math.cos(ang) * rRing,
+          y + Math.sin(ang) * rRing * 0.78,
+          isHearth ? 5 : 4,
+          0,
+          Math.PI * 2
+        );
         ctx.fill();
       }
       ctx.strokeStyle = '#6b4326';
@@ -441,7 +467,12 @@ export function createOverworldRenderer(): OverworldRenderer {
     }
   }
 
-  function drawShrineStone(ctx: CanvasRenderingContext2D, stone: ShrineStone, shrine: ChimeShrine, t: number): void {
+  function drawShrineStone(
+    ctx: CanvasRenderingContext2D,
+    stone: ShrineStone,
+    shrine: ChimeShrine,
+    t: number
+  ): void {
     const x = (stone.tx + 0.5) * OW_TILE;
     const y = (stone.ty + 0.5) * OW_TILE;
     const lit = stone.lit || shrine.solved;
@@ -453,7 +484,9 @@ export function createOverworldRenderer(): OverworldRenderer {
 
     if (lit) {
       const pulse = 0.8 + 0.2 * Math.sin(t * 4.5 + stone.tx);
-      ctx.fillStyle = shrine.solved ? `rgba(255, 224, 122, ${0.32 * pulse})` : `rgba(184, 156, 255, ${0.35 * pulse})`;
+      ctx.fillStyle = shrine.solved
+        ? `rgba(255, 224, 122, ${0.32 * pulse})`
+        : `rgba(184, 156, 255, ${0.35 * pulse})`;
       ctx.beginPath();
       ctx.arc(x, y - 4, 18 * pulse, 0, Math.PI * 2);
       ctx.fill();
@@ -475,7 +508,12 @@ export function createOverworldRenderer(): OverworldRenderer {
     ctx.fill();
   }
 
-  function drawEntrance(ctx: CanvasRenderingContext2D, ent: DungeonEntrance, state: GameState, t: number): void {
+  function drawEntrance(
+    ctx: CanvasRenderingContext2D,
+    ent: DungeonEntrance,
+    state: GameState,
+    t: number
+  ): void {
     const x = (ent.tx + 0.5) * OW_TILE;
     const y = (ent.ty + 0.5) * OW_TILE;
     const info = TIER_INFO[ent.tier];
@@ -514,13 +552,12 @@ export function createOverworldRenderer(): OverworldRenderer {
     ctx.arc(x, y + 3, 4.5 * pulse, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.font = '800 9px "Nunito", system-ui, sans-serif';
+    ctx.font = labelFont;
     const tierShort = translate('canvas.tierShort', { tier: ent.tier });
     const label = stars > 0 ? `${'★'.repeat(stars)} ${tierShort}` : tierShort;
-    const badgeW = Math.max(28, Math.ceil(ctx.measureText(label).width) + 12);
+    const badgeW = Math.max(28, Math.ceil(labelCache.measure(ctx, label, labelFont)) + 12);
     ctx.fillStyle = 'rgba(22, 26, 22, 0.8)';
-    ctx.beginPath();
-    ctx.roundRect(x - badgeW / 2, y - 32, badgeW, 13, 6);
+    drawRoundRect(ctx, x - badgeW / 2, y - 32, badgeW, 13, 6);
     ctx.fill();
     ctx.fillStyle = cleared ? '#ffe07a' : info.accent;
     ctx.textAlign = 'center';
@@ -601,11 +638,10 @@ export function createOverworldRenderer(): OverworldRenderer {
     const badgeText = active
       ? translate('canvas.portalTarget', { island: targetName })
       : translate('canvas.portalRepair');
-    ctx.font = '800 9px "Nunito", system-ui, sans-serif';
-    const badgeW = Math.max(42, Math.ceil(ctx.measureText(badgeText).width) + 14);
+    ctx.font = labelFont;
+    const badgeW = Math.max(42, Math.ceil(labelCache.measure(ctx, badgeText, labelFont)) + 14);
     ctx.fillStyle = 'rgba(18, 24, 22, 0.86)';
-    ctx.beginPath();
-    ctx.roundRect(x - badgeW / 2, y - 36, badgeW, 14, 7);
+    drawRoundRect(ctx, x - badgeW / 2, y - 36, badgeW, 14, 7);
     ctx.fill();
     ctx.fillStyle = active ? '#7bf5e4' : '#ffcf70';
     ctx.textAlign = 'center';
@@ -702,12 +738,11 @@ export function createOverworldRenderer(): OverworldRenderer {
 
     // Overhead name/quest badge
     const label = hasNew ? `! ${tKey(npc.nameKey)}` : tKey(npc.nameKey);
-    ctx.font = '800 9px "Nunito", system-ui, sans-serif';
-    const badgeW = Math.max(38, Math.ceil(ctx.measureText(label).width) + 12);
+    ctx.font = labelFont;
+    const badgeW = Math.max(38, Math.ceil(labelCache.measure(ctx, label, labelFont)) + 12);
     const by = y - 28 - (hasNew ? Math.abs(Math.sin(t * 3.8)) * 3 : 0);
     ctx.fillStyle = 'rgba(20, 26, 22, 0.86)';
-    ctx.beginPath();
-    ctx.roundRect(x - badgeW / 2, by - 7, badgeW, 14, 7);
+    drawRoundRect(ctx, x - badgeW / 2, by - 7, badgeW, 14, 7);
     ctx.fill();
     ctx.fillStyle = hasNew ? '#ffe07a' : '#e6dfd0';
     ctx.textAlign = 'center';
@@ -718,7 +753,7 @@ export function createOverworldRenderer(): OverworldRenderer {
   function drawLorePoi(ctx: CanvasRenderingContext2D, poi: LorePoi, state: GameState, t: number): void {
     const x = (poi.tx + 0.5) * OW_TILE;
     const y = (poi.ty + 0.5) * OW_TILE;
-    const discovered = Boolean(state.story?.discoveredEntries?.includes(poi.entryId));
+    const discovered = isLorePoiRead(state, poi);
     const pulse = 0.72 + 0.28 * Math.sin(t * 3.2 + poi.tx * 0.9);
 
     ctx.fillStyle = 'rgba(18, 22, 18, 0.28)';
@@ -735,8 +770,7 @@ export function createOverworldRenderer(): OverworldRenderer {
 
     if (poi.kind === 'tablet') {
       ctx.fillStyle = discovered ? '#6e767c' : '#7b8794';
-      ctx.beginPath();
-      ctx.roundRect(x - 9, y - 16, 18, 24, [8, 8, 3, 3]);
+      drawRoundRect(ctx, x - 9, y - 16, 18, 24, [8, 8, 3, 3]);
       ctx.fill();
       ctx.strokeStyle = discovered ? '#a2acb5' : poi.accent;
       ctx.lineWidth = 1.6;
@@ -778,11 +812,10 @@ export function createOverworldRenderer(): OverworldRenderer {
     if (!discovered) {
       const by = y - 26 - Math.abs(Math.sin(t * 3.4 + poi.ty)) * 2.5;
       ctx.fillStyle = 'rgba(20, 24, 24, 0.86)';
-      ctx.beginPath();
-      ctx.roundRect(x - 9, by - 7, 18, 14, 7);
+      drawRoundRect(ctx, x - 9, by - 7, 18, 14, 7);
       ctx.fill();
       ctx.fillStyle = poi.accent;
-      ctx.font = '800 10px "Nunito", system-ui, sans-serif';
+      ctx.font = poiBangFont;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('!', x, by);
@@ -834,7 +867,15 @@ export function createOverworldRenderer(): OverworldRenderer {
     const shScale = p.hopActive ? Math.max(0.45, 1 - hopLift / 38) : 1;
     ctx.fillStyle = 'rgba(15, 22, 16, 0.3)';
     ctx.beginPath();
-    ctx.ellipse(p.x, p.y + 8, (p.gliding ? 11 : 9) * shScale, (p.gliding ? 3.5 : 4.5) * shScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(
+      p.x,
+      p.y + 8,
+      (p.gliding ? 11 : 9) * shScale,
+      (p.gliding ? 3.5 : 4.5) * shScale,
+      0,
+      0,
+      Math.PI * 2
+    );
     ctx.fill();
 
     ctx.save();
@@ -918,11 +959,11 @@ export function createOverworldRenderer(): OverworldRenderer {
 
     const dt = lastT === null ? 1 / 60 : Math.min(0.05, Math.max(0, t - lastT));
     lastT = t;
-    if (!camInit || lastIslandId !== world.islandId || Math.hypot(targetX - camX, targetY - camY) > 360) {
+    if (!camInit || lastWorldRef !== world || Math.hypot(targetX - camX, targetY - camY) > 360) {
       camX = targetX;
       camY = targetY;
       camInit = true;
-      lastIslandId = world.islandId;
+      lastWorldRef = world;
     } else {
       const alpha = 1 - Math.exp(-9.0 * dt);
       camX += (targetX - camX) * alpha;
@@ -942,16 +983,23 @@ export function createOverworldRenderer(): OverworldRenderer {
     ctx.save();
     ctx.translate(Math.round(halfW - camX), Math.round(halfH - camY));
 
+    const usedCache = terrainCache.drawVisible(ctx, world, minTx, maxTx, minTy, maxTy);
     for (let ty = minTy; ty <= maxTy; ty++) {
       for (let tx = minTx; tx <= maxTx; tx++) {
         const idx = tileIndex(tx, ty, size);
         const b = world.tiles[idx] as BiomeId;
-        const v = world.tileVar[idx] % 3;
         const px = tx * OW_TILE;
         const py = ty * OW_TILE;
 
-        ctx.fillStyle = BIOME_DEFS[b].palette[v];
-        ctx.fillRect(px, py, OW_TILE + 0.5, OW_TILE + 0.5);
+        if (!usedCache) {
+          const v = world.tileVar[idx] % 3;
+          ctx.fillStyle = BIOME_DEFS[b].palette[v];
+          ctx.fillRect(px, py, OW_TILE + 0.5, OW_TILE + 0.5);
+          if (world.bridgeTiles.has(idx)) {
+            ctx.fillStyle = '#9c6e3f';
+            ctx.fillRect(px, py + 2, OW_TILE, OW_TILE - 4);
+          }
+        }
 
         if (b === BIOME.WATER) {
           const wave = Math.sin(t * 2.2 + tx * 1.1 + ty * 0.8);
@@ -975,47 +1023,6 @@ export function createOverworldRenderer(): OverworldRenderer {
           ctx.moveTo(px + 6, py + OW_TILE - off);
           ctx.quadraticCurveTo(px + 16, py + OW_TILE - off - 6, px + 26, py + OW_TILE - off - 2);
           ctx.stroke();
-        } else if (b === BIOME.CLIFF_LEDGE) {
-          ctx.fillStyle = 'rgba(250, 240, 215, 0.32)';
-          ctx.fillRect(px + 4, py + 6, 24, 5);
-          ctx.fillRect(px + 6, py + 18, 20, 5);
-        } else if (b === BIOME.MEADOW && (world.tileVar[idx] & 15) === 3) {
-          ctx.fillStyle = '#fff5cf';
-          ctx.beginPath();
-          ctx.arc(px + 12, py + 16, 2, 0, Math.PI * 2);
-          ctx.arc(px + 19, py + 11, 1.7, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (b === BIOME.DUNES && (world.tileVar[idx] & 7) === 2) {
-          ctx.fillStyle = 'rgba(255, 242, 196, 0.32)';
-          ctx.fillRect(px + 4, py + 11, 18, 2);
-          ctx.fillRect(px + 10, py + 21, 16, 2);
-        } else if (b === BIOME.CANYON && (world.tileVar[idx] & 3) === 1) {
-          ctx.fillStyle = 'rgba(130, 58, 32, 0.24)';
-          ctx.fillRect(px + 2, py + 8, 26, 3);
-          ctx.fillRect(px + 6, py + 22, 20, 2.5);
-        } else if (b === BIOME.TUNDRA && (world.tileVar[idx] & 15) === 4) {
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-          ctx.beginPath();
-          ctx.arc(px + 10, py + 14, 2, 0, Math.PI * 2);
-          ctx.arc(px + 22, py + 20, 1.5, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (b === BIOME.MIST_BOG && (world.tileVar[idx] & 7) === 5) {
-          ctx.fillStyle = 'rgba(92, 152, 148, 0.34)';
-          ctx.beginPath();
-          ctx.ellipse(px + 16, py + 17, 9, 4.5, 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        if (world.bridgeTiles.has(idx)) {
-          ctx.fillStyle = '#9c6e3f';
-          ctx.fillRect(px, py + 2, OW_TILE, OW_TILE - 4);
-          ctx.fillStyle = '#7a522b';
-          for (let s = 4; s < OW_TILE; s += 8) {
-            ctx.fillRect(px + s, py + 2, 2, OW_TILE - 4);
-          }
-          ctx.fillStyle = '#c49660';
-          ctx.fillRect(px, py + 2, OW_TILE, 3);
-          ctx.fillRect(px, py + OW_TILE - 5, OW_TILE, 3);
         }
       }
     }
@@ -1042,7 +1049,11 @@ export function createOverworldRenderer(): OverworldRenderer {
         const cx = (sh.tx + 0.5) * OW_TILE;
         const cy = (sh.ty + 0.5) * OW_TILE;
         if (Math.abs(cx - camX) > halfW + 200 || Math.abs(cy - camY) > halfH + 200) continue;
-        ctx.strokeStyle = sh.solved ? 'rgba(255, 224, 122, 0.55)' : sh.activeTimer > 0 ? 'rgba(205, 166, 255, 0.55)' : 'rgba(200, 215, 205, 0.24)';
+        ctx.strokeStyle = sh.solved
+          ? 'rgba(255, 224, 122, 0.55)'
+          : sh.activeTimer > 0
+            ? 'rgba(205, 166, 255, 0.55)'
+            : 'rgba(200, 215, 205, 0.24)';
         ctx.lineWidth = sh.solved ? 2.6 : 1.8;
         ctx.setLineDash([6, 6]);
         ctx.beginPath();
@@ -1091,6 +1102,7 @@ export function createOverworldRenderer(): OverworldRenderer {
         if (sf.collected) continue;
         if (sf.fallProgress < 1) {
           const dropY = sf.y - (1 - sf.fallProgress) * 260;
+          if (Math.abs(sf.x - camX) > halfW + 120 || Math.abs(dropY - camY) > halfH + 80) continue;
           ctx.strokeStyle = 'rgba(255, 240, 165, 0.85)';
           ctx.lineWidth = 3;
           ctx.beginPath();
@@ -1126,8 +1138,7 @@ export function createOverworldRenderer(): OverworldRenderer {
       ctx.fillStyle = spot.valid ? 'rgba(116, 232, 166, 0.36)' : 'rgba(235, 102, 102, 0.36)';
       ctx.strokeStyle = spot.valid ? '#a6ffca' : '#ff9e9e';
       ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.roundRect(px + 2, py + 2, OW_TILE - 4, OW_TILE - 4, 6);
+      drawRoundRect(ctx, px + 2, py + 2, OW_TILE - 4, OW_TILE - 4, 6);
       ctx.fill();
       ctx.stroke();
     }
@@ -1183,7 +1194,8 @@ export function createOverworldRenderer(): OverworldRenderer {
     if (world.shrines) {
       for (const sh of world.shrines) {
         for (const stone of sh.stones) {
-          if (stone.tx < minTx - 2 || stone.tx > maxTx + 2 || stone.ty < minTy - 2 || stone.ty > maxTy + 2) continue;
+          if (stone.tx < minTx - 2 || stone.tx > maxTx + 2 || stone.ty < minTy - 2 || stone.ty > maxTy + 2)
+            continue;
           pushDraw((stone.ty + 0.5) * OW_TILE, 3, stone, sh);
         }
       }
@@ -1241,7 +1253,18 @@ export function createOverworldRenderer(): OverworldRenderer {
       }
     }
 
-    particles.render(ctx);
+    particles.render(ctx, {
+      minX: camX - halfW,
+      minY: camY - halfH,
+      maxX: camX + halfW,
+      maxY: camY + halfH
+    });
+    // Release pooled object references so detached WorldState graphs can be GC'd
+    for (let i = 0; i < drawPoolCount; i++) {
+      const slot = drawPool[i];
+      slot.ref = null;
+      slot.ref2 = null;
+    }
     ctx.restore();
 
     if (state.weather?.type === WEATHER_TYPES.BREEZE) {
@@ -1251,8 +1274,8 @@ export function createOverworldRenderer(): OverworldRenderer {
       ctx.lineWidth = 2;
       ctx.lineCap = 'round';
       for (let i = 0; i < 10; i++) {
-        const px = (((i * 173 + t * wx * 220) % width) + width) % width;
-        const py = (((i * 137 + t * wy * 220) % height) + height) % height;
+        const px = (((i * 173 + t * wx * 220 - camX * 0.18) % width) + width) % width;
+        const py = (((i * 137 + t * wy * 220 - camY * 0.18) % height) + height) % height;
         ctx.beginPath();
         ctx.moveTo(px - wx * 22, py - wy * 22);
         ctx.lineTo(px + wx * 22, py + wy * 22);
@@ -1263,8 +1286,10 @@ export function createOverworldRenderer(): OverworldRenderer {
     if (world.climate === 'cold') {
       ctx.fillStyle = 'rgba(240, 250, 255, 0.55)';
       for (let i = 0; i < 20; i++) {
-        const px = (((i * 131 + t * (16 + (i % 3) * 6) + Math.sin(t * 1.4 + i) * 18) % width) + width) % width;
-        const py = (((i * 97 + t * (34 + (i % 4) * 9)) % height) + height) % height;
+        const px =
+          (((i * 131 + t * (16 + (i % 3) * 6) + Math.sin(t * 1.4 + i) * 18 - camX * 0.15) % width) + width) %
+          width;
+        const py = (((i * 97 + t * (34 + (i % 4) * 9) - camY * 0.15) % height) + height) % height;
         ctx.beginPath();
         ctx.arc(px, py, 1.5 + (i % 2) * 0.9, 0, Math.PI * 2);
         ctx.fill();
@@ -1272,8 +1297,8 @@ export function createOverworldRenderer(): OverworldRenderer {
     } else if (world.climate === 'hot') {
       ctx.fillStyle = 'rgba(255, 224, 152, 0.24)';
       for (let i = 0; i < 14; i++) {
-        const px = (((i * 157 + t * (28 + (i % 3) * 10)) % width) + width) % width;
-        const py = (((i * 109 + Math.sin(t * 1.1 + i) * 14) % height) + height) % height;
+        const px = (((i * 157 + t * (28 + (i % 3) * 10) - camX * 0.12) % width) + width) % width;
+        const py = (((i * 109 + Math.sin(t * 1.1 + i) * 14 - camY * 0.12) % height) + height) % height;
         ctx.beginPath();
         ctx.arc(px, py, 1.8 + (i % 2) * 0.8, 0, Math.PI * 2);
         ctx.fill();
@@ -1323,7 +1348,12 @@ export function createOverworldRenderer(): OverworldRenderer {
         };
 
         for (const st of world.structures) {
-          const r = st.type === STRUCTURE.HEARTH ? 185 + ((state.hearthLevel || 1) - 1) * 35 : st.type === STRUCTURE.CAMPFIRE ? 150 : 120;
+          const r =
+            st.type === STRUCTURE.HEARTH
+              ? 185 + ((state.hearthLevel || 1) - 1) * 35
+              : st.type === STRUCTURE.CAMPFIRE
+                ? 150
+                : 120;
           punchLight((st.tx + 0.5) * OW_TILE, (st.ty + 0.5) * OW_TILE, r + Math.sin(t * 7 + st.tx) * 6);
         }
         for (const ent of world.entrances) {
@@ -1346,7 +1376,8 @@ export function createOverworldRenderer(): OverworldRenderer {
         }
         if (world.shrines) {
           for (const sh of world.shrines) {
-            if (sh.solved || sh.activeTimer > 0) punchLight((sh.tx + 0.5) * OW_TILE, (sh.ty + 0.5) * OW_TILE, 110);
+            if (sh.solved || sh.activeTimer > 0)
+              punchLight((sh.tx + 0.5) * OW_TILE, (sh.ty + 0.5) * OW_TILE, 110);
           }
         }
         if (state.weather?.starfalls) {
@@ -1384,7 +1415,14 @@ export function createOverworldRenderer(): OverworldRenderer {
     if (state.mode === 'cozy' && state.warmth < 35 && !isTitle) {
       const chill = (35 - state.warmth) / 35;
       if (!chillGrad || chillGradW !== width || chillGradH !== height) {
-        chillGrad = ctx.createRadialGradient(halfW, halfH, Math.min(width, height) * 0.25, halfW, halfH, Math.max(width, height) * 0.7);
+        chillGrad = ctx.createRadialGradient(
+          halfW,
+          halfH,
+          Math.min(width, height) * 0.25,
+          halfW,
+          halfH,
+          Math.max(width, height) * 0.7
+        );
         chillGrad.addColorStop(0, 'rgba(120, 190, 240, 0)');
         chillGrad.addColorStop(1, 'rgba(110, 185, 240, 1)');
         chillGradW = width;

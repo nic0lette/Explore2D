@@ -194,7 +194,7 @@ export const BIOME_DEFS: Record<BiomeId, BiomeDef> = {
     warmthRegen: SURVIVAL.WARMTH_REGEN_HOT_SPRING,
     mapColor: '#62c8c9',
     palette: ['#5ec6c6', '#53baba', '#6cd1cf'],
-    floraTheme: 'temperate'
+    floraTheme: 'cold'
   }
 };
 

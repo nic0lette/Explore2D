@@ -12,7 +12,7 @@ export interface Noise2D {
 
 export function hashSeed(input: string | number | null | undefined): number {
   if (typeof input === 'number' && Number.isFinite(input)) {
-    return (input >>> 0) || 1;
+    return input >>> 0 || 1;
   }
   const str = String(input ?? 'hearth-1');
   let h = 2166136261 >>> 0;
@@ -20,7 +20,7 @@ export function hashSeed(input: string | number | null | undefined): number {
     h ^= str.charCodeAt(i);
     h = Math.imul(h, 16777619);
   }
-  return (h >>> 0) || 1;
+  return h >>> 0 || 1;
 }
 
 export function mulberry32(seed: string | number | null | undefined): Rng {
@@ -59,11 +59,24 @@ export function shuffle<T>(rng: Rng, arr: readonly T[]): T[] {
 }
 
 export function makeSeedString(rng: Rng = Math.random): string {
-  const wordsA = ['moss', 'amber', 'drift', 'fern', 'pine', 'reed', 'dawn', 'vale', 'gust', 'glow', 'lark', 'sage'];
+  const wordsA = [
+    'moss',
+    'amber',
+    'drift',
+    'fern',
+    'pine',
+    'reed',
+    'dawn',
+    'vale',
+    'gust',
+    'glow',
+    'lark',
+    'sage'
+  ];
   const wordsB = ['meadow', 'hollow', 'spire', 'brook', 'hearth', 'glade', 'ridge', 'grove', 'cairn', 'isle'];
   const a = wordsA[Math.floor(rng() * wordsA.length)];
   const b = wordsB[Math.floor(rng() * wordsB.length)];
-  const n = 10 + Math.floor(rng() * 89);
+  const n = 10 + Math.floor(rng() * 90);
   return `${a}-${b}-${n}`;
 }
 
@@ -98,6 +111,7 @@ export function createNoise2D(seed: string | number | null | undefined): Noise2D
   }
 
   function fbm(x: number, y: number, octaves = 3, lacunarity = 2.0, gain = 0.5): number {
+    if (octaves <= 0) return 0;
     let sum = 0;
     let amp = 0.5;
     let freq = 1;

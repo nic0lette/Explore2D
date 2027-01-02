@@ -25,7 +25,68 @@ export interface NpcSpec {
   readonly minDist: number;
   readonly maxDist: number;
   readonly metFlag: string;
+  readonly celebratedFlag: string;
 }
+
+export interface StoryEventTrigger {
+  readonly eventType: 'enter_dungeon' | 'shrine_complete' | 'portal_repaired' | 'island_travel' | 'relic';
+  readonly targetIslandId?: IslandId;
+  readonly islandId?: IslandId;
+  readonly reward?: string;
+  readonly unlockEntry?: string;
+  readonly advanceQuest?: { readonly id: string; readonly stepIndex: number };
+  readonly completeQuest?: string;
+  readonly includePos?: boolean;
+}
+
+export const STORY_EVENT_TRIGGERS: readonly StoryEventTrigger[] = [
+  {
+    eventType: 'enter_dungeon',
+    unlockEntry: 'entry-drifting-caverns',
+    advanceQuest: { id: 'quest-echoes', stepIndex: 1 }
+  },
+  {
+    eventType: 'shrine_complete',
+    unlockEntry: 'entry-chime-shrines',
+    includePos: true
+  },
+  {
+    eventType: 'portal_repaired',
+    unlockEntry: 'entry-sea-chart',
+    includePos: true
+  },
+  {
+    eventType: 'portal_repaired',
+    targetIslandId: 'amber_atoll',
+    advanceQuest: { id: 'quest-echoes', stepIndex: 2 }
+  },
+  {
+    eventType: 'island_travel',
+    islandId: 'amber_atoll',
+    unlockEntry: 'entry-sea-chart'
+  },
+  {
+    eventType: 'island_travel',
+    islandId: 'rime_crag',
+    unlockEntry: 'entry-glacial-springs'
+  },
+  {
+    eventType: 'relic',
+    reward: RESOURCE.SUNSTONE,
+    unlockEntry: 'entry-sunstone-awakened',
+    includePos: true
+  },
+  {
+    eventType: 'relic',
+    reward: RESOURCE.SUNSTONE,
+    completeQuest: 'quest-echoes'
+  },
+  {
+    eventType: 'relic',
+    reward: RESOURCE.SUNSTONE,
+    completeQuest: 'quest-skyward-beacon'
+  }
+];
 
 export interface LorePoiSpec {
   readonly id: string;
@@ -51,7 +112,8 @@ export const NPC_SPECS: readonly NpcSpec[] = [
     dialogueId: 'dlg-rowan',
     minDist: 3.0,
     maxDist: 4.8,
-    metFlag: 'met_rowan'
+    metFlag: 'met_rowan',
+    celebratedFlag: 'rowan_celebrated_sunstone'
   },
   {
     id: 'npc-talia',
@@ -64,7 +126,8 @@ export const NPC_SPECS: readonly NpcSpec[] = [
     dialogueId: 'dlg-talia',
     minDist: 3.0,
     maxDist: 5.2,
-    metFlag: 'met_talia'
+    metFlag: 'met_talia',
+    celebratedFlag: 'talia_celebrated_sunstone'
   },
   {
     id: 'npc-soren',
@@ -77,13 +140,12 @@ export const NPC_SPECS: readonly NpcSpec[] = [
     dialogueId: 'dlg-soren',
     minDist: 3.0,
     maxDist: 5.2,
-    metFlag: 'met_soren'
+    metFlag: 'met_soren',
+    celebratedFlag: 'soren_celebrated_sunstone'
   }
 ];
 
-export const NPC_SPEC_BY_ID: Record<string, NpcSpec> = Object.fromEntries(
-  NPC_SPECS.map((n) => [n.id, n])
-);
+export const NPC_SPEC_BY_ID: Record<string, NpcSpec> = Object.fromEntries(NPC_SPECS.map((n) => [n.id, n]));
 
 export const LORE_POI_SPECS: readonly LorePoiSpec[] = [
   {
@@ -364,7 +426,22 @@ export const DIALOGUES: Record<string, DialogueScript> = {
         speakerKey: 'story.npc.rowan.name',
         speakerTitleKey: 'story.npc.rowan.title',
         textKey: 'story.dlg.rowan.portalLit',
+        effects: [
+          { setFlag: { key: 'met_rowan', value: true } },
+          { unlockEntry: 'entry-sleeping-lanterns' },
+          { startQuest: 'quest-echoes' }
+        ],
         choices: [
+          {
+            id: 'accept_supplies',
+            labelKey: 'story.dlg.rowan.choice.supplies',
+            nextNodeId: 'supplies',
+            condition: { notFlag: 'rowan_gift_given' },
+            effects: [
+              { setFlag: { key: 'rowan_gift_given', value: true } },
+              { grantResource: { [RESOURCE.WOOD]: 2, [RESOURCE.BERRY]: 2 } }
+            ]
+          },
           {
             id: 'ask_amber',
             labelKey: 'story.dlg.rowan.choice.amber',
@@ -401,7 +478,11 @@ export const DIALOGUES: Record<string, DialogueScript> = {
         speakerKey: 'story.npc.rowan.name',
         speakerTitleKey: 'story.npc.rowan.title',
         textKey: 'story.dlg.rowan.sunstone',
-        effects: [{ setFlag: { key: 'rowan_celebrated_sunstone', value: true } }],
+        effects: [
+          { setFlag: { key: 'met_rowan', value: true } },
+          { unlockEntry: 'entry-sleeping-lanterns' },
+          { setFlag: { key: 'rowan_celebrated_sunstone', value: true } }
+        ],
         nextNodeId: null
       }
     }
@@ -410,7 +491,13 @@ export const DIALOGUES: Record<string, DialogueScript> = {
     id: 'dlg-talia',
     entryNodes: [
       { nodeId: 'sunstone', condition: { hasSunstone: true } },
-      { nodeId: 'lore_found', condition: { hasEntry: 'entry-amber-tides' } },
+      {
+        nodeId: 'lore_found',
+        condition: {
+          hasAnyEntry: ['entry-amber-tides', 'entry-portal-smiths'],
+          notFlag: 'talia_acknowledged_lore'
+        }
+      },
       { nodeId: 'return', condition: { flag: 'met_talia' } },
       { nodeId: 'intro' }
     ],
@@ -470,16 +557,31 @@ export const DIALOGUES: Record<string, DialogueScript> = {
         textKey: 'story.dlg.talia.loreFound',
         effects: [
           { setFlag: { key: 'met_talia', value: true } },
+          { setFlag: { key: 'talia_acknowledged_lore', value: true } },
           { completeQuest: 'quest-amber-archive' }
         ],
-        nextNodeId: null
+        choices: [
+          {
+            id: 'ask_oases',
+            labelKey: 'story.dlg.talia.choice.oases',
+            nextNodeId: 'about_oases'
+          },
+          {
+            id: 'bye',
+            labelKey: 'story.dlg.common.bye',
+            nextNodeId: null
+          }
+        ]
       },
       sunstone: {
         id: 'sunstone',
         speakerKey: 'story.npc.talia.name',
         speakerTitleKey: 'story.npc.talia.title',
         textKey: 'story.dlg.talia.sunstone',
-        effects: [{ setFlag: { key: 'talia_celebrated_sunstone', value: true } }],
+        effects: [
+          { setFlag: { key: 'met_talia', value: true } },
+          { setFlag: { key: 'talia_celebrated_sunstone', value: true } }
+        ],
         nextNodeId: null
       }
     }
@@ -547,6 +649,8 @@ export const DIALOGUES: Record<string, DialogueScript> = {
         speakerTitleKey: 'story.npc.soren.title',
         textKey: 'story.dlg.soren.sunstone',
         effects: [
+          { setFlag: { key: 'met_soren', value: true } },
+          { unlockEntry: 'entry-glacial-springs' },
           { setFlag: { key: 'soren_celebrated_sunstone', value: true } },
           { completeQuest: 'quest-skyward-beacon' }
         ],

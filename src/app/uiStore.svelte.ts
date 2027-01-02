@@ -18,8 +18,8 @@ import type {
 } from '../core/types.ts';
 import { t } from '../i18n/core.ts';
 import { DEFAULT_TOUCH_CONFIG } from '../input/inputManager.ts';
-import type { SavedSlotMeta, SaveSlotEntry } from './persistence.ts';
 import type { VictoryData } from './feedback.ts';
+import type { SaveSlotEntry } from './persistence.ts';
 
 export type ModalId = 'craft' | 'map' | 'settings' | 'journal' | 'dialogue' | 'victory' | 'confirm';
 
@@ -112,17 +112,17 @@ export function createUiStore(
   let seed = $state(initialSeed);
   let seedInput = $state(initialSeed);
   let activeSlotId = $state<SaveSlotId>(initialActiveSlot);
-  let saveSlots = $state<SaveSlotEntry[]>(initialSaveSlots);
-  let savedMeta = $state<SavedSlotMeta | null>(initialMeta);
+  let saveSlots = $state.raw<SaveSlotEntry[]>(initialSaveSlots);
   let appVersion = $state('—');
   let muted = $state(initialMuted);
   let canInstallPwa = $state(false);
-  let modalStack = $state<ModalId[]>([]);
-  let confirmDialog = $state<ConfirmDialogState | null>(null);
+  let modalStack = $state.raw<ModalId[]>([]);
+  let confirmDialog = $state.raw<ConfirmDialogState | null>(null);
   let toastMessage = $state('');
   let toastVisible = $state(false);
-  let touchConfig = $state<TouchConfig>({ ...DEFAULT_TOUCH_CONFIG, ...initialTouchConfig });
-  let victoryData = $state<VictoryData | null>(null);
+  let stickTopPx = $state('72px');
+  let touchConfig = $state.raw<TouchConfig>({ ...DEFAULT_TOUCH_CONFIG, ...initialTouchConfig });
+  let victoryData = $state.raw<VictoryData | null>(null);
 
   let hud = $state<HudState>({
     inCave: false,
@@ -148,15 +148,15 @@ export function createUiStore(
     inventoryPills: []
   });
 
-  let dialogueData = $state<DialogueViewState | null>(null);
+  let dialogueData = $state.raw<DialogueViewState | null>(null);
 
-  let journalData = $state<JournalViewState>({
+  let journalData = $state.raw<JournalViewState>({
     quests: {},
     discoveredEntries: [],
     readEntries: []
   });
 
-  let craftData = $state<CraftData>({
+  let craftData = $state.raw<CraftData>({
     nextHearth: null,
     hasHearthHere: true,
     nearFire: true,
@@ -183,7 +183,7 @@ export function createUiStore(
     }
   });
 
-  let mapData = $state<MapData>({
+  let mapData = $state.raw<MapData>({
     title: t('map.titleFallback'),
     currentIslandId: 'hearth_isle',
     unlockedIslands: ['hearth_isle'],
@@ -191,41 +191,89 @@ export function createUiStore(
   });
 
   return {
-    get isTitle() { return isTitle; },
-    set isTitle(v: boolean) { isTitle = v; },
+    get isTitle() {
+      return isTitle;
+    },
+    set isTitle(v: boolean) {
+      isTitle = v;
+    },
 
-    get scene() { return scene; },
-    set scene(v: SceneKind) { scene = v; },
+    get scene() {
+      return scene;
+    },
+    set scene(v: SceneKind) {
+      scene = v;
+    },
 
-    get mode() { return mode; },
-    set mode(v: GameMode) { mode = v; },
+    get mode() {
+      return mode;
+    },
+    set mode(v: GameMode) {
+      mode = v;
+    },
 
-    get seed() { return seed; },
-    set seed(v: string) { seed = v; },
+    get seed() {
+      return seed;
+    },
+    set seed(v: string) {
+      seed = v;
+    },
 
-    get seedInput() { return seedInput; },
-    set seedInput(v: string) { seedInput = v; },
+    get seedInput() {
+      return seedInput;
+    },
+    set seedInput(v: string) {
+      seedInput = v;
+    },
 
-    get activeSlotId() { return activeSlotId; },
-    set activeSlotId(v: SaveSlotId) { activeSlotId = v; },
+    get activeSlotId() {
+      return activeSlotId;
+    },
+    set activeSlotId(v: SaveSlotId) {
+      activeSlotId = v;
+    },
 
-    get saveSlots() { return saveSlots; },
-    set saveSlots(v: SaveSlotEntry[]) { saveSlots = v; },
+    get saveSlots() {
+      return saveSlots;
+    },
+    set saveSlots(v: SaveSlotEntry[]) {
+      saveSlots = v;
+    },
 
-    get savedMeta() { return savedMeta; },
-    set savedMeta(v: SavedSlotMeta | null) { savedMeta = v; },
+    get stickTopPx() {
+      return stickTopPx;
+    },
+    set stickTopPx(v: string) {
+      stickTopPx = v;
+    },
 
-    get appVersion() { return appVersion; },
-    set appVersion(v: string) { appVersion = v; },
+    get appVersion() {
+      return appVersion;
+    },
+    set appVersion(v: string) {
+      appVersion = v;
+    },
 
-    get muted() { return muted; },
-    set muted(v: boolean) { muted = v; },
+    get muted() {
+      return muted;
+    },
+    set muted(v: boolean) {
+      muted = v;
+    },
 
-    get canInstallPwa() { return canInstallPwa; },
-    set canInstallPwa(v: boolean) { canInstallPwa = v; },
+    get canInstallPwa() {
+      return canInstallPwa;
+    },
+    set canInstallPwa(v: boolean) {
+      canInstallPwa = v;
+    },
 
-    get modalStack() { return modalStack; },
-    set modalStack(v: ModalId[]) { modalStack = v; },
+    get modalStack() {
+      return modalStack;
+    },
+    set modalStack(v: ModalId[]) {
+      modalStack = v;
+    },
 
     get activeModal(): ModalId | null {
       return modalStack.length > 0 ? modalStack[modalStack.length - 1] : null;
@@ -235,35 +283,75 @@ export function createUiStore(
       return modalStack.length > 0;
     },
 
-    get confirmDialog() { return confirmDialog; },
-    set confirmDialog(v: ConfirmDialogState | null) { confirmDialog = v; },
+    get confirmDialog() {
+      return confirmDialog;
+    },
+    set confirmDialog(v: ConfirmDialogState | null) {
+      confirmDialog = v;
+    },
 
-    get toastMessage() { return toastMessage; },
-    set toastMessage(v: string) { toastMessage = v; },
+    get toastMessage() {
+      return toastMessage;
+    },
+    set toastMessage(v: string) {
+      toastMessage = v;
+    },
 
-    get toastVisible() { return toastVisible; },
-    set toastVisible(v: boolean) { toastVisible = v; },
+    get toastVisible() {
+      return toastVisible;
+    },
+    set toastVisible(v: boolean) {
+      toastVisible = v;
+    },
 
-    get touchConfig() { return touchConfig; },
-    set touchConfig(v: TouchConfig) { touchConfig = v; },
+    get touchConfig() {
+      return touchConfig;
+    },
+    set touchConfig(v: TouchConfig) {
+      touchConfig = v;
+    },
 
-    get victoryData() { return victoryData; },
-    set victoryData(v: VictoryData | null) { victoryData = v; },
+    get victoryData() {
+      return victoryData;
+    },
+    set victoryData(v: VictoryData | null) {
+      victoryData = v;
+    },
 
-    get hud() { return hud; },
-    set hud(v: HudState) { hud = v; },
+    get hud() {
+      return hud;
+    },
+    set hud(v: HudState) {
+      hud = v;
+    },
 
-    get craftData() { return craftData; },
-    set craftData(v: CraftData) { craftData = v; },
+    get craftData() {
+      return craftData;
+    },
+    set craftData(v: CraftData) {
+      craftData = v;
+    },
 
-    get mapData() { return mapData; },
-    set mapData(v: MapData) { mapData = v; },
+    get mapData() {
+      return mapData;
+    },
+    set mapData(v: MapData) {
+      mapData = v;
+    },
 
-    get dialogueData() { return dialogueData; },
-    set dialogueData(v: DialogueViewState | null) { dialogueData = v; },
+    get dialogueData() {
+      return dialogueData;
+    },
+    set dialogueData(v: DialogueViewState | null) {
+      dialogueData = v;
+    },
 
-    get journalData() { return journalData; },
-    set journalData(v: JournalViewState) { journalData = v; }
+    get journalData() {
+      return journalData;
+    },
+    set journalData(v: JournalViewState) {
+      journalData = v;
+    }
   };
 }
 

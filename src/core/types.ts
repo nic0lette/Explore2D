@@ -40,13 +40,7 @@ export type ResourceId =
 
 export type StructureType = 'hearth' | 'campfire' | 'bridge' | 'waystone' | 'wind_chime';
 
-export type GearId =
-  | 'lantern'
-  | 'cloak'
-  | 'wall_gloves'
-  | 'spring_boots'
-  | 'glider'
-  | 'resonance_charm';
+export type GearId = 'lantern' | 'cloak' | 'wall_gloves' | 'spring_boots' | 'glider' | 'resonance_charm';
 
 export type WeatherType = 'calm' | 'sunbeam' | 'breeze' | 'fireflies' | 'starfall';
 
@@ -119,6 +113,8 @@ export interface StoryCondition {
   minClearedDungeons?: number;
   minShrinesSolved?: number;
   hasEntry?: string;
+  hasAnyEntry?: readonly string[];
+  anyOf?: readonly StoryCondition[];
   questStatus?: { id: string; status: QuestStatus };
 }
 
@@ -183,7 +179,7 @@ export interface QuestDef {
 
 export type SceneKind = 'overworld' | 'dungeon';
 
-export type DayPhase = 'day' | 'dusk' | 'night';
+export type DayPhase = 'dawn' | 'day' | 'dusk' | 'night';
 
 export type TierNumber = 1 | 2 | 3 | 4;
 
@@ -364,13 +360,28 @@ export interface WorldState {
   lorePois: LorePoi[];
 }
 
+export interface TilePos {
+  tx: number;
+  ty: number;
+}
+
+export interface WorldPos {
+  x: number;
+  y: number;
+}
+
 export interface ReachabilityReport {
   allEntrancesReachable: boolean;
   allShrinesReachable: boolean;
   allPortalsReachable: boolean;
-  entranceChecks: Array<{ id: string; tier: TierNumber; reachable: boolean }>;
+  allNpcsReachable: boolean;
+  allLoreReachable: boolean;
+  gatingOk: boolean;
+  exitStandableOk: boolean;
+  returnStandableOk: boolean;
+  entranceChecks: Array<{ id: string; tier: TierNumber; reachable: boolean; gatedOk: boolean }>;
   shrineChecks: Array<{ id: string; tier: TierNumber; reachable: boolean }>;
-  portalChecks: Array<{ id: string; targetIslandId: IslandId; reachable: boolean }>;
+  portalChecks: Array<{ id: string; targetIslandId: IslandId; reachable: boolean; returnStandable: boolean }>;
   starterCounts: { wood: number; stone: number; berry: number; fiber: number; moss: number };
 }
 
@@ -403,6 +414,7 @@ export interface DriftSpore {
   r: number;
   pulse: number;
   luminous: boolean;
+  bounceCd?: number;
 }
 
 export interface DriftChime {
@@ -544,6 +556,8 @@ export interface DriftPlayer {
   motesCollected: number;
   totalMotes: number;
   cachesOpened: number;
+  comboRewardsClaimed?: number;
+  impulseTimer?: number;
   nearPortal: boolean;
   sway: number;
   squash: number;
@@ -557,6 +571,7 @@ export interface DriftCave {
   entranceId: string;
   tier: TierNumber;
   nameKey: string;
+  nameParams?: Record<string, string | number>;
   reward: ResourceId;
   rewardCount: number;
   width: number;
@@ -705,6 +720,8 @@ export interface IslandDelta {
   bridgeTiles?: number[];
   droppedSatchels?: DroppedSatchel[];
   discoveredB64?: string;
+  depletedNodes?: Array<{ id: string; regrowTimer: number }>;
+  wispTimers?: Array<{ id: string; respawnTimer: number }>;
 }
 
 export interface TransitionState {
@@ -787,36 +804,6 @@ export interface InputCallbacks {
   onTap?: ((x: number, y: number) => void) | null;
 }
 
-export interface ParticleEmitOptions {
-  count?: number;
-  speed?: number;
-  color?: string;
-  size?: number;
-  life?: number;
-  gravity?: number;
-  spread?: number;
-  angle?: number;
-  vyBias?: number;
-  ring?: boolean;
-  streak?: boolean;
-}
-
-export interface ParticleSystem {
-  emit: (x: number, y: number, opts?: ParticleEmitOptions) => void;
-  addCallout: (x: number, y: number, text: string, color?: string) => void;
-  update: (dt: number) => void;
-  render: (ctx: CanvasRenderingContext2D) => void;
-  clear: () => void;
-}
-
-export interface AudioSystem {
-  play: (eventType: string, meta?: { combo?: number; streak?: number; stoneIndex?: number }) => void;
-  unlock: () => AudioContext | null;
-  isMuted: () => boolean;
-  setMuted: (val: boolean) => boolean;
-  toggleMute: () => boolean;
-}
-
 export interface PlacementSpot {
   tx: number;
   ty: number;
@@ -845,12 +832,29 @@ export interface ActionResult {
 
 export type GameEvent =
   | { type: 'auto_interact'; kind: 'node' | 'satchel' | 'entrance'; x: number; y: number }
-  | { type: 'gather'; resource: ResourceId; amount: number; streak: number; fromDash: boolean; sunbeam: boolean; bonus: number; x: number; y: number }
+  | {
+      type: 'gather';
+      resource: ResourceId;
+      amount: number;
+      streak: number;
+      fromDash: boolean;
+      sunbeam: boolean;
+      bonus: number;
+      x: number;
+      y: number;
+    }
   | { type: 'forage_bonus'; resource: ResourceId; amount: number; streak: number; x: number; y: number }
   | { type: 'dash'; x: number; y: number; dx: number; dy: number; pingR: number }
   | { type: 'brook_hop'; x: number; y: number; toX: number; toY: number }
   | { type: 'wind_chime'; x: number; y: number }
-  | { type: 'wisp_catch'; kind: 'guide' | 'ember'; resource: ResourceId; amount: number; x: number; y: number }
+  | {
+      type: 'wisp_catch';
+      kind: 'guide' | 'ember';
+      resource: ResourceId;
+      amount: number;
+      x: number;
+      y: number;
+    }
   | { type: 'shrine_stone'; shrineId: string; stoneIndex: number; x: number; y: number }
   | { type: 'shrine_complete'; shrineId: string; reward: ResourceCost; x: number; y: number }
   | { type: 'starfall_pickup'; resource: ResourceId; amount: number; x: number; y: number }
@@ -861,11 +865,27 @@ export type GameEvent =
   | { type: 'lantern_pulse'; x: number; y: number; r: number }
   | { type: 'hoop'; x: number; y: number; combo: number }
   | { type: 'bud_bloom'; x: number; y: number }
-  | { type: 'star_cache'; resource: ResourceId; amount: number; bonusResource?: ResourceId; harmony?: boolean; x: number; y: number }
+  | {
+      type: 'star_cache';
+      resource: ResourceId;
+      amount: number;
+      bonusResource?: ResourceId;
+      harmony?: boolean;
+      x: number;
+      y: number;
+    }
   | { type: 'surge_start'; combo: number; x: number; y: number }
   | { type: 'pickup_satchel'; items: ResourceCost; x: number; y: number }
   | { type: 'pickup'; resource: ResourceId; amount: number; x: number; y: number; bonus?: boolean }
-  | { type: 'chime'; combo: number; flowCombo: number; resource: ResourceId; amount: number; x: number; y: number }
+  | {
+      type: 'chime';
+      combo: number;
+      flowCombo: number;
+      resource: ResourceId;
+      amount: number;
+      x: number;
+      y: number;
+    }
   | { type: 'spore_bounce'; x: number; y: number; wisp?: boolean }
   | { type: 'switch'; switchId: string; tx: number; ty: number; gateIds: string[]; x: number; y: number }
   | {
@@ -892,18 +912,27 @@ export type GameEvent =
   | { type: 'rescue'; reason: string; x: number; y: number; dropped: ResourceCost }
   | { type: 'dungeon_rescue' }
   | { type: 'warp_home'; x: number; y: number; target?: string }
-  | { type: 'enter_dungeon'; entrance: DungeonEntrance; dungeon: DriftCave; style: 'drift'; isMasteryRun: boolean }
+  | {
+      type: 'enter_dungeon';
+      entrance: DungeonEntrance;
+      dungeon: DriftCave;
+      style: 'drift';
+      isMasteryRun: boolean;
+    }
   | { type: 'exit_dungeon'; entrance: DungeonEntrance | null }
   | { type: 'consume'; recipeId: string; nameKey: string; x: number; y: number }
   | { type: 'eat'; item: ResourceId; x: number; y: number }
   | { type: 'portal_repaired'; portal: Portal; targetIslandId: IslandId; x: number; y: number }
   | { type: 'portal_need_resources'; portal: Portal; missing: ResourceCost }
   | { type: 'island_travel'; fromIslandId: IslandId; islandId: IslandId; climate: ClimateType }
-  | { type: 'open_dialogue'; dialogueId: string; sourceKind: 'npc' | 'lore'; sourceId: string; accent: string; x: number; y: number }
+  | {
+      type: 'open_dialogue';
+      dialogueId: string;
+      sourceKind: 'npc' | 'lore';
+      sourceId: string;
+      accent: string;
+      x: number;
+      y: number;
+    }
   | { type: 'journal_unlock'; entryId: string; titleKey: string; x?: number; y?: number }
   | { type: 'quest_update'; questId: string; titleKey: string; status: QuestStatus };
-
-export interface CaveRenderInsets {
-  top?: number;
-  bottom?: number;
-}

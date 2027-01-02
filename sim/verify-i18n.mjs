@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-
+import { HEARTH_TIERS, RESOURCE_META, TIER_INFO } from '../src/core/constants.ts';
+import { ISLAND_DEFS } from '../src/core/islands.ts';
+import { RECIPES } from '../src/core/recipes.ts';
+import { BIOME_DEFS } from '../src/data/biomes.ts';
+import { DIALOGUES, JOURNAL_ENTRIES, LORE_POI_SPECS, NPC_SPECS, STORY_QUESTS } from '../src/data/story.ts';
 import {
   DEFAULT_LOCALE,
   formatNumber,
@@ -17,17 +21,6 @@ import {
   tp,
   unregisterLocale
 } from '../src/i18n/core.ts';
-import { HEARTH_TIERS, RESOURCE_META, TIER_INFO } from '../src/core/constants.ts';
-import { RECIPES } from '../src/core/recipes.ts';
-import { ISLAND_DEFS } from '../src/core/islands.ts';
-import { BIOME_DEFS } from '../src/data/biomes.ts';
-import {
-  DIALOGUES,
-  JOURNAL_ENTRIES,
-  LORE_POI_SPECS,
-  NPC_SPECS,
-  STORY_QUESTS
-} from '../src/data/story.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -63,7 +56,10 @@ function listSourceFiles(dir) {
 console.log('Running i18n/l10n verification...');
 
 // 1. Validate all locale JSON files
-const localeFiles = fs.readdirSync(LOCALES_DIR).filter((f) => f.endsWith('.json')).sort();
+const localeFiles = fs
+  .readdirSync(LOCALES_DIR)
+  .filter((f) => f.endsWith('.json'))
+  .sort();
 assert.ok(localeFiles.includes('en.json'), 'Expected src/locales/en.json to exist');
 
 const locales = new Map();
@@ -86,7 +82,7 @@ const enKeys = Object.keys(en);
 for (const [code, dict] of locales.entries()) {
   if (code === 'en') continue;
   for (const key of enKeys) {
-    assert.ok(Object.prototype.hasOwnProperty.call(dict, key), `Locale "${code}" missing key "${key}"`);
+    assert.ok(Object.hasOwn(dict, key), `Locale "${code}" missing key "${key}"`);
     assert.deepEqual(
       getPlaceholders(dict[key]),
       getPlaceholders(en[key]),
@@ -94,14 +90,12 @@ for (const [code, dict] of locales.entries()) {
     );
   }
   for (const key of Object.keys(dict)) {
-    if (Object.prototype.hasOwnProperty.call(en, key)) continue;
+    if (Object.hasOwn(en, key)) continue;
     const dot = key.lastIndexOf('.');
     const base = dot > 0 ? key.slice(0, dot) : '';
     const suffix = dot > 0 ? key.slice(dot + 1) : '';
     const isPluralSibling =
-      PLURAL_SUFFIXES.has(suffix) &&
-      Object.prototype.hasOwnProperty.call(en, `${base}.one`) &&
-      Object.prototype.hasOwnProperty.call(en, `${base}.other`);
+      PLURAL_SUFFIXES.has(suffix) && Object.hasOwn(en, `${base}.one`) && Object.hasOwn(en, `${base}.other`);
     assert.ok(isPluralSibling, `Locale "${code}" has unexpected extra key "${key}"`);
     assert.deepEqual(
       getPlaceholders(dict[key]),
@@ -118,10 +112,7 @@ for (const key of enKeys) {
   if (!key.endsWith('.one')) continue;
   const base = key.slice(0, -4);
   pluralBases++;
-  assert.ok(
-    Object.prototype.hasOwnProperty.call(en, `${base}.other`),
-    `Plural base "${base}" has ".one" but is missing ".other"`
-  );
+  assert.ok(Object.hasOwn(en, `${base}.other`), `Plural base "${base}" has ".one" but is missing ".other"`);
   assert.deepEqual(
     getPlaceholders(en[`${base}.one`]),
     getPlaceholders(en[`${base}.other`]),
@@ -191,36 +182,29 @@ for (const script of Object.values(DIALOGUES)) {
   }
 }
 for (const [source, key] of registryChecks) {
-  assert.ok(
-    Object.prototype.hasOwnProperty.call(en, key),
-    `${source} references missing i18n key "${key}"`
-  );
+  assert.ok(Object.hasOwn(en, key), `${source} references missing i18n key "${key}"`);
 }
 console.log(`  PASS  All ${registryChecks.length} content registry i18n keys exist in en.json`);
 
 // 5. Static source scan for literal t('...'), tKey('...'), tp('...') calls
 const srcFiles = listSourceFiles(SRC_DIR);
-const tRe = /\b(?:t|tKey|translate)\(\s*'([^']+)'/g;
-const tpRe = /\btp\(\s*'([^']+)'/g;
+const tRe = /\b(?:t|tKey|translate)\(\s*(['"])([^'"]+)\1/g;
+const tpRe = /\btp\(\s*(['"])([^'"]+)\1/g;
 let staticCalls = 0;
 for (const file of srcFiles) {
   const rel = path.relative(ROOT, file);
   const txt = fs.readFileSync(file, 'utf8');
   let m;
   while ((m = tRe.exec(txt)) !== null) {
-    const key = m[1];
+    const key = m[2];
     staticCalls++;
-    assert.ok(
-      Object.prototype.hasOwnProperty.call(en, key),
-      `${rel} references missing i18n key "${key}"`
-    );
+    assert.ok(Object.hasOwn(en, key), `${rel} references missing i18n key "${key}"`);
   }
   while ((m = tpRe.exec(txt)) !== null) {
-    const base = m[1];
+    const base = m[2];
     staticCalls++;
     assert.ok(
-      Object.prototype.hasOwnProperty.call(en, `${base}.one`) &&
-        Object.prototype.hasOwnProperty.call(en, `${base}.other`),
+      Object.hasOwn(en, `${base}.one`) && Object.hasOwn(en, `${base}.other`),
       `${rel} references missing plural base "${base}"`
     );
   }
@@ -293,10 +277,7 @@ try {
 }
 
 // Synthetic RTL locale registration check
-registerLocale(
-  { code: 'ar', name: 'Arabic', nativeName: 'العربية', dir: 'rtl' },
-  { 'hud.dash': 'اندفاع' }
-);
+registerLocale({ code: 'ar', name: 'Arabic', nativeName: 'العربية', dir: 'rtl' }, { 'hud.dash': 'اندفاع' });
 try {
   assert.equal(getLocaleDir('ar'), 'rtl');
   assert.equal(setActiveLocale('ar'), 'ar');
@@ -306,6 +287,8 @@ try {
 }
 
 assert.equal(getActiveLocale(), DEFAULT_LOCALE);
-console.log('  PASS  i18n core runtime tests (interpolation, fallback, plurals, BCP-47, RTL, Intl.NumberFormat)');
+console.log(
+  '  PASS  i18n core runtime tests (interpolation, fallback, plurals, BCP-47, RTL, Intl.NumberFormat)'
+);
 
 console.log('\ni18n/l10n verification passed!');

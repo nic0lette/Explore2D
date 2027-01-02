@@ -2,9 +2,17 @@
  * Dreamy Floating Lantern Drift cavern renderer.
  */
 
-import { RESOURCE_META, DRIFT_TUNING } from '../core/constants.ts';
+import { DRIFT_TUNING, RESOURCE_META } from '../core/constants.ts';
+import type { DriftCave, GameState, TierNumber } from '../core/types.ts';
 import { formatNumber, t as translate } from '../i18n/core.ts';
-import type { CaveRenderInsets, GameState, ParticleSystem, TierNumber } from '../core/types.ts';
+import {
+  CANVAS_SANS_FONT,
+  createLabelMeasureCache,
+  drawRoundRect,
+  makeRadialSprite,
+  makeVerticalFeatherSprite
+} from './canvasUtils.ts';
+import type { CaveRenderInsets, ParticleSystem } from './renderTypes.ts';
 
 interface DriftPalette {
   top: string;
@@ -17,28 +25,43 @@ interface DriftPalette {
 }
 
 const DRIFT_PALETTE: Record<TierNumber, DriftPalette> = {
-  1: { top: '#283329', mid: '#1f2b27', bot: '#312c22', wall: '#3e4738', island: '#525f4a', moss: '#88ba6c', accent: '#f3a83b' },
-  2: { top: '#14262b', mid: '#183236', bot: '#122126', wall: '#284247', island: '#37585e', moss: '#52dbc7', accent: '#58e8d4' },
-  3: { top: '#26384a', mid: '#324a5e', bot: '#212e3d', wall: '#4e6373', island: '#687d8c', moss: '#a8d5f5', accent: '#8bd0ff' },
-  4: { top: '#436987', mid: '#5f8aa3', bot: '#385469', wall: '#7896a3', island: '#9eb8b2', moss: '#c2e8a0', accent: '#ffd65c' }
-};
-
-function makeRadialSprite(pxSize: number, stops: ReadonlyArray<readonly [number, string]>): HTMLCanvasElement | null {
-  if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas');
-  c.width = pxSize;
-  c.height = pxSize;
-  const gctx = c.getContext('2d');
-  if (!gctx) return null;
-  const r = pxSize / 2;
-  const g = gctx.createRadialGradient(r, r, 0, r, r, r);
-  for (let i = 0; i < stops.length; i++) {
-    g.addColorStop(stops[i][0], stops[i][1]);
+  1: {
+    top: '#283329',
+    mid: '#1f2b27',
+    bot: '#312c22',
+    wall: '#3e4738',
+    island: '#525f4a',
+    moss: '#88ba6c',
+    accent: '#f3a83b'
+  },
+  2: {
+    top: '#14262b',
+    mid: '#183236',
+    bot: '#122126',
+    wall: '#284247',
+    island: '#37585e',
+    moss: '#52dbc7',
+    accent: '#58e8d4'
+  },
+  3: {
+    top: '#26384a',
+    mid: '#324a5e',
+    bot: '#212e3d',
+    wall: '#4e6373',
+    island: '#687d8c',
+    moss: '#a8d5f5',
+    accent: '#8bd0ff'
+  },
+  4: {
+    top: '#436987',
+    mid: '#5f8aa3',
+    bot: '#385469',
+    wall: '#7896a3',
+    island: '#9eb8b2',
+    moss: '#c2e8a0',
+    accent: '#ffd65c'
   }
-  gctx.fillStyle = g;
-  gctx.fillRect(0, 0, pxSize, pxSize);
-  return c;
-}
+};
 
 export interface DriftRenderer {
   render: (
@@ -72,13 +95,29 @@ export function createDriftRenderer(): DriftRenderer {
     [0, 'rgba(255, 218, 128, 0.32)'],
     [1, 'rgba(255, 218, 128, 0)']
   ]);
+  const featherLanternSprite = makeVerticalFeatherSprite(128, [
+    [0, 'rgba(10, 18, 22, 0)'],
+    [0.25, 'rgba(10, 18, 22, 0.40)'],
+    [0.75, 'rgba(10, 18, 22, 0.40)'],
+    [1, 'rgba(10, 18, 22, 0)']
+  ]);
+  const featherDarkSprite = makeVerticalFeatherSprite(128, [
+    [0, 'rgba(8, 14, 18, 0)'],
+    [0.25, 'rgba(8, 14, 18, 0.64)'],
+    [0.75, 'rgba(8, 14, 18, 0.64)'],
+    [1, 'rgba(8, 14, 18, 0)']
+  ]);
+  const labelCache = createLabelMeasureCache();
+  const comboFont = `800 12px ${CANVAS_SANS_FONT}`;
+  const waypointFont = `800 11px ${CANVAS_SANS_FONT}`;
+  let shaftGrad: CanvasGradient | null = null;
   let bgGrad: CanvasGradient | null = null;
   let bgGradTier = -1;
   let bgGradTop = -1;
   let bgGradH = -1;
   let camX = 310;
   let camY = 120;
-  let lastCaveId: string | null = null;
+  let lastCaveRef: DriftCave | null = null;
   let lastT: number | null = null;
 
   function render(
@@ -91,7 +130,7 @@ export function createDriftRenderer(): DriftRenderer {
     insets: CaveRenderInsets = {}
   ): void {
     const cave = state.activeDungeon;
-    if (!cave || cave.style !== 'drift') return;
+    if (cave?.style !== 'drift') return;
     const p = cave.player;
     const pal = DRIFT_PALETTE[cave.tier] || DRIFT_PALETTE[1];
     const lantern = Boolean(state.gear.lantern);
@@ -111,17 +150,19 @@ export function createDriftRenderer(): DriftRenderer {
 
     const dt = lastT === null ? 1 / 60 : Math.min(0.05, Math.max(0, t - lastT));
     lastT = t;
-    if (lastCaveId !== cave.id) {
+    if (lastCaveRef !== cave) {
       camX = p.x;
       camY = targetCamY;
-      lastCaveId = cave.id;
+      lastCaveRef = cave;
     } else {
       camX += (p.x - camX) * (1 - Math.exp(-6.3 * dt));
       camY += (targetCamY - camY) * (1 - Math.exp(-5.65 * dt));
     }
 
-    const drawCamX = cave.width <= viewW ? cave.width / 2 : Math.max(viewW / 2, Math.min(cave.width - viewW / 2, camX));
-    const drawCamY = cave.height <= viewH ? cave.height / 2 : Math.max(viewH / 2, Math.min(cave.height - viewH / 2, camY));
+    const drawCamX =
+      cave.width <= viewW ? cave.width / 2 : Math.max(viewW / 2, Math.min(cave.width - viewW / 2, camX));
+    const drawCamY =
+      cave.height <= viewH ? cave.height / 2 : Math.max(viewH / 2, Math.min(cave.height - viewH / 2, camY));
 
     const shake = p.shake || 0;
     const shakeX = shake > 0.05 ? Math.sin(t * 73) * shake * 1.4 : 0;
@@ -159,7 +200,7 @@ export function createDriftRenderer(): DriftRenderer {
       ctx.lineCap = 'round';
       for (let i = 0; i < 8; i++) {
         const lx = i % 2 === 0 ? 12 + ((i * 9) % 34) : width - 12 - ((i * 9) % 34);
-        const ly = topPad + (((i * 113 + t * 280) % playH) + playH) % playH;
+        const ly = topPad + ((((i * 113 + t * 280) % playH) + playH) % playH);
         ctx.beginPath();
         ctx.moveTo(lx, ly);
         ctx.lineTo(lx, ly + 26);
@@ -170,7 +211,7 @@ export function createDriftRenderer(): DriftRenderer {
     ctx.fillStyle = p.surgeActive ? 'rgba(255, 238, 165, 0.24)' : 'rgba(255, 245, 210, 0.16)';
     for (let i = 0; i < 18; i++) {
       const mx = (((i * 97 + Math.sin(t * 0.3 + i) * 28) % width) + width) % width;
-      const my = topPad + (((i * 131 - drawCamY * 0.25 + t * 8) % playH) + playH) % playH;
+      const my = topPad + ((((i * 131 - drawCamY * 0.25 + t * 8) % playH) + playH) % playH);
       ctx.beginPath();
       ctx.arc(mx, my, 1.5 + (i % 3), 0, Math.PI * 2);
       ctx.fill();
@@ -199,7 +240,10 @@ export function createDriftRenderer(): DriftRenderer {
           ctx.lineCap = 'round';
           for (let r = -1; r <= 1; r++) {
             const ry = gust.y + r * 28;
-            const shift = (((simT * 140 * gust.dir + r * 140) % (cave.width - 80)) + (cave.width - 80)) % (cave.width - 80) + 40;
+            const shift =
+              ((((simT * 140 * gust.dir + r * 140) % (cave.width - 80)) + (cave.width - 80)) %
+                (cave.width - 80)) +
+              40;
             ctx.beginPath();
             ctx.moveTo(shift - gust.dir * 26, ry);
             ctx.lineTo(shift + gust.dir * 26, ry);
@@ -507,9 +551,11 @@ export function createDriftRenderer(): DriftRenderer {
     }
 
     if (minY < 240) {
-      const shaftGrad = ctx.createLinearGradient(0, 52, 0, 215);
-      shaftGrad.addColorStop(0, 'rgba(255, 240, 195, 0.28)');
-      shaftGrad.addColorStop(1, 'rgba(255, 240, 195, 0)');
+      if (!shaftGrad) {
+        shaftGrad = ctx.createLinearGradient(0, 52, 0, 215);
+        shaftGrad.addColorStop(0, 'rgba(255, 240, 195, 0.28)');
+        shaftGrad.addColorStop(1, 'rgba(255, 240, 195, 0)');
+      }
       ctx.fillStyle = shaftGrad;
       ctx.beginPath();
       ctx.moveTo(cave.spawn.x - 42, 52);
@@ -565,7 +611,9 @@ export function createDriftRenderer(): DriftRenderer {
     if (p.pulseWave) {
       const pw = p.pulseWave;
       const alpha = Math.max(0, pw.life / pw.maxLife);
-      ctx.strokeStyle = lantern ? `rgba(116, 248, 228, ${alpha * 0.9})` : `rgba(255, 224, 130, ${alpha * 0.9})`;
+      ctx.strokeStyle = lantern
+        ? `rgba(116, 248, 228, ${alpha * 0.9})`
+        : `rgba(255, 224, 130, ${alpha * 0.9})`;
       ctx.lineWidth = 4.5 * alpha + 1.5;
       ctx.beginPath();
       ctx.arc(pw.x, pw.y, pw.r, 0, Math.PI * 2);
@@ -596,13 +644,20 @@ export function createDriftRenderer(): DriftRenderer {
       }
     }
 
-    const haloRad = p.surgeActive ? (lantern ? 140 : 108) : (lantern ? 115 : 72);
+    const haloRad = p.surgeActive ? (lantern ? 140 : 108) : lantern ? 115 : 72;
     const haloSprite = p.surgeActive ? haloSurgeSprite : lantern ? haloLanternSprite : haloWarmSprite;
     if (haloSprite) {
       ctx.drawImage(haloSprite, p.x - haloRad, p.y - haloRad, haloRad * 2, haloRad * 2);
     } else {
       const halo = ctx.createRadialGradient(p.x, p.y, 6, p.x, p.y, haloRad);
-      halo.addColorStop(0, p.surgeActive ? 'rgba(255, 232, 128, 0.46)' : lantern ? 'rgba(110, 242, 224, 0.34)' : 'rgba(255, 218, 128, 0.32)');
+      halo.addColorStop(
+        0,
+        p.surgeActive
+          ? 'rgba(255, 232, 128, 0.46)'
+          : lantern
+            ? 'rgba(110, 242, 224, 0.34)'
+            : 'rgba(255, 218, 128, 0.32)'
+      );
       halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
@@ -638,8 +693,7 @@ export function createDriftRenderer(): DriftRenderer {
       ctx.fill();
     }
     ctx.fillStyle = state.gear.cloak ? '#3d8073' : '#f2ede1';
-    ctx.beginPath();
-    ctx.roundRect(-8, -8, 16, 16, 7);
+    drawRoundRect(ctx, -8, -8, 16, 16, 7);
     ctx.fill();
     ctx.fillStyle = '#f9e1c6';
     ctx.beginPath();
@@ -656,7 +710,12 @@ export function createDriftRenderer(): DriftRenderer {
     ctx.fill();
     ctx.restore();
 
-    particles.render(ctx);
+    particles.render(ctx, {
+      minX: drawCamX - viewW / 2 - 40,
+      minY: drawCamY - viewH / 2 - 40,
+      maxX: drawCamX + viewW / 2 + 40,
+      maxY: drawCamY + viewH / 2 + 40
+    });
     ctx.restore();
 
     const anyBandVisible = cave.darkBands.some((db) => {
@@ -668,7 +727,7 @@ export function createDriftRenderer(): DriftRenderer {
     if (anyBandVisible && lightCanvas && lightCtx) {
       const ls = 0.5;
       const lw = Math.max(1, Math.round(width * ls));
-      const lh = Math.max(1, Math.round(height * ls));
+      const lh = Math.max(1, Math.round(playH * ls));
       if (lightCanvas.width !== lw || lightCanvas.height !== lh) {
         lightCanvas.width = lw;
         lightCanvas.height = lh;
@@ -676,28 +735,34 @@ export function createDriftRenderer(): DriftRenderer {
       lightCtx.globalCompositeOperation = 'source-over';
       lightCtx.clearRect(0, 0, lw, lh);
 
-      const mistAlpha = lantern ? 0.40 : 0.64;
+      const featherSprite = lantern ? featherLanternSprite : featherDarkSprite;
+      const mistAlpha = lantern ? 0.4 : 0.64;
       const mistRgb = lantern ? '10, 18, 22' : '8, 14, 18';
       for (const db of cave.darkBands) {
-        const sy0 = (db.y0 * scale + offY) * ls;
-        const sy1 = (db.y1 * scale + offY) * ls;
+        const sy0 = (db.y0 * scale + offY - topPad) * ls;
+        const sy1 = (db.y1 * scale + offY - topPad) * ls;
         const feather = Math.max(27, (sy1 - sy0) * 0.28);
         const top = sy0 - feather;
         const bot = sy1 + feather;
         const span = Math.max(1, bot - top);
-        const grad = lightCtx.createLinearGradient(0, top, 0, bot);
-        grad.addColorStop(0, `rgba(${mistRgb}, 0)`);
-        grad.addColorStop(Math.min(0.45, feather / span), `rgba(${mistRgb}, ${mistAlpha})`);
-        grad.addColorStop(Math.max(0.55, 1 - feather / span), `rgba(${mistRgb}, ${mistAlpha})`);
-        grad.addColorStop(1, `rgba(${mistRgb}, 0)`);
-        lightCtx.fillStyle = grad;
-        lightCtx.fillRect(0, top, lw, span);
+        if (bot < 0 || top > lh) continue;
+        if (featherSprite) {
+          lightCtx.drawImage(featherSprite, 0, top, lw, span);
+        } else {
+          const grad = lightCtx.createLinearGradient(0, top, 0, bot);
+          grad.addColorStop(0, `rgba(${mistRgb}, 0)`);
+          grad.addColorStop(Math.min(0.45, feather / span), `rgba(${mistRgb}, ${mistAlpha})`);
+          grad.addColorStop(Math.max(0.55, 1 - feather / span), `rgba(${mistRgb}, ${mistAlpha})`);
+          grad.addColorStop(1, `rgba(${mistRgb}, 0)`);
+          lightCtx.fillStyle = grad;
+          lightCtx.fillRect(0, top, lw, span);
+        }
       }
 
       lightCtx.globalCompositeOperation = 'destination-out';
       const punch = (wx: number, wy: number, rad: number): void => {
         const sx = (wx * scale + offX) * ls;
-        const sy = (wy * scale + offY) * ls;
+        const sy = (wy * scale + offY - topPad) * ls;
         const sr = rad * scale * ls;
         if (sx < -sr || sy < -sr || sx > lw + sr || sy > lh + sr) return;
         if (lightMaskSprite) {
@@ -727,7 +792,7 @@ export function createDriftRenderer(): DriftRenderer {
         if (sp.y >= minY && sp.y <= maxY) punch(sp.x, sp.y, 58);
       }
       lightCtx.globalCompositeOperation = 'source-over';
-      ctx.drawImage(lightCanvas, 0, 0, width, height);
+      ctx.drawImage(lightCanvas, 0, topPad, width, playH);
     }
 
     ctx.restore();
@@ -736,31 +801,31 @@ export function createDriftRenderer(): DriftRenderer {
     if (topPad > 0) ctx.fillRect(0, topPad, width, 1);
     if (botPad > 0) ctx.fillRect(0, height - botPad - 1, width, 1);
 
+    let comboBottom = topPad;
     if (p.flowCombo >= 2) {
-      ctx.font = '800 12px "Nunito", system-ui, sans-serif';
+      ctx.font = comboFont;
       const comboText = p.surgeActive
         ? translate('canvas.surge', { combo: formatNumber(p.flowCombo) })
         : translate('canvas.flow', { combo: formatNumber(p.flowCombo) });
       const pw = Math.min(
         width - 24,
-        Math.max(p.surgeActive ? 112 : 76, Math.ceil(ctx.measureText(comboText).width) + 22)
+        Math.max(p.surgeActive ? 112 : 76, Math.ceil(labelCache.measure(ctx, comboText, comboFont)) + 22)
       );
       const ph = 30;
       const px = width - pw - 12;
       const py = topPad + 10;
+      comboBottom = py + ph;
       ctx.fillStyle = p.surgeActive ? 'rgba(54, 42, 18, 0.9)' : 'rgba(24, 30, 26, 0.86)';
       ctx.strokeStyle = p.surgeActive ? '#ffd65c' : 'rgba(242, 232, 206, 0.25)';
       ctx.lineWidth = p.surgeActive ? 1.8 : 1;
-      ctx.beginPath();
-      ctx.roundRect(px, py, pw, ph, 10);
+      drawRoundRect(ctx, px, py, pw, ph, 10);
       ctx.fill();
       ctx.stroke();
 
       const maxWin = p.surgeActive ? DRIFT_TUNING.SURGE_GRACE : DRIFT_TUNING.COMBO_WINDOW;
       const frac = Math.max(0, Math.min(1, p.flowTimer / maxWin));
       ctx.fillStyle = p.surgeActive ? 'rgba(255, 214, 92, 0.85)' : 'rgba(110, 242, 224, 0.72)';
-      ctx.beginPath();
-      ctx.roundRect(px + 8, py + ph - 6, (pw - 16) * frac, 3, 2);
+      drawRoundRect(ctx, px + 8, py + ph - 6, (pw - 16) * frac, 3, 2);
       ctx.fill();
 
       ctx.fillStyle = p.surgeActive ? '#ffe27a' : '#78f5e1';
@@ -786,8 +851,6 @@ export function createDriftRenderer(): DriftRenderer {
     const dy = labelTarget.y - p.y;
     const dist = Math.hypot(dx, dy);
     if (dist > 160) {
-      const bx = width / 2;
-      const by = dy >= 0 ? topPad + playH - 20 : topPad + 20;
       const arrow = dy >= 0 ? '↓' : '↑';
       const stepsAway = Math.max(1, Math.round(dist / 40));
       const waypointText = translate('canvas.waypoint.pill', {
@@ -795,13 +858,20 @@ export function createDriftRenderer(): DriftRenderer {
         label: labelPrefix,
         distance: formatNumber(stepsAway)
       });
-      ctx.font = '800 11px "Nunito", system-ui, sans-serif';
-      const pillW = Math.min(width - 24, Math.max(84, Math.ceil(ctx.measureText(waypointText).width) + 22));
+      ctx.font = waypointFont;
+      const pillW = Math.min(
+        width - 24,
+        Math.max(84, Math.ceil(labelCache.measure(ctx, waypointText, waypointFont)) + 22)
+      );
+      const bx =
+        dy < 0 && comboBottom > topPad && width / 2 + pillW / 2 > width - 132
+          ? Math.max(pillW / 2 + 12, width / 2 - 48)
+          : width / 2;
+      const by = dy >= 0 ? topPad + playH - 20 : topPad + 20;
       ctx.fillStyle = 'rgba(24, 30, 26, 0.85)';
       ctx.strokeStyle = 'rgba(242, 232, 206, 0.2)';
       ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.roundRect(bx - pillW / 2, by - 12, pillW, 24, 99);
+      drawRoundRect(ctx, bx - pillW / 2, by - 12, pillW, 24, 99);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = labelColor;

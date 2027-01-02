@@ -3,8 +3,9 @@
  * (worldGen.ts) and archipelago islands (islands.ts).
  */
 
-import { WORLD_SIZE, OW_TILE, BIOME } from './constants.ts';
-import { randInt, randRange, type Rng } from './prng.ts';
+import { getBiomeDef } from '../data/biomes.ts';
+import { OW_TILE, WORLD_SIZE } from './constants.ts';
+import { type Rng, randInt, randRange } from './prng.ts';
 import type {
   BiomeId,
   ChimeShrine,
@@ -147,25 +148,50 @@ export function findFallbackShrineStones(
   ax: number,
   ay: number,
   radius: number,
-  canPlace: (tx: number, ty: number) => boolean
+  canPlace: (tx: number, ty: number) => boolean,
+  reachMap?: Uint8Array,
+  size?: number
 ): ShrineStone[] | null {
-  const cands: Array<{ tx: number; ty: number }> = [];
+  const cands: Array<{ tx: number; ty: number; dist: number }> = [];
   for (let oy = -radius; oy <= radius; oy++) {
     for (let ox = -radius; ox <= radius; ox++) {
       const tx = ax + ox;
       const ty = ay + oy;
-      if (Math.hypot(ox, oy) >= 2 && canPlace(tx, ty)) {
-        cands.push({ tx, ty });
+      const dist = Math.hypot(ox, oy);
+      if (dist >= 2 && canPlace(tx, ty)) {
+        cands.push({ tx, ty, dist });
       }
     }
   }
   if (cands.length < 3) return null;
+  cands.sort((a, b) => a.dist - b.dist || a.ty - b.ty || a.tx - b.tx);
+
   const p0 = cands[0];
-  const p1 = cands.find((c) => Math.hypot(c.tx - p0.tx, c.ty - p0.ty) >= 2.2) || cands[1];
+  const restAfterP0 = cands.slice(1);
+  const checkSpan = (a: { tx: number; ty: number }, b: { tx: number; ty: number }): boolean =>
+    !reachMap || !size ? true : hasCleanShrineSpan(a, b, reachMap, size);
+
+  const p1 =
+    restAfterP0.find((c) => {
+      const d = Math.hypot(c.tx - p0.tx, c.ty - p0.ty);
+      return d >= 2.2 && d <= 6 && checkSpan(p0, c);
+    }) ??
+    restAfterP0.find((c) => Math.hypot(c.tx - p0.tx, c.ty - p0.ty) >= 2.2) ??
+    restAfterP0[0];
+
+  const restAfterP1 = restAfterP0.filter((c) => c !== p1);
   const p2 =
-    cands.find(
+    restAfterP1.find((c) => {
+      const d0 = Math.hypot(c.tx - p0.tx, c.ty - p0.ty);
+      const d1 = Math.hypot(c.tx - p1.tx, c.ty - p1.ty);
+      return d0 >= 2.2 && d1 >= 2.2 && d0 <= 6 && d1 <= 6 && checkSpan(p0, c) && checkSpan(p1, c);
+    }) ??
+    restAfterP1.find(
       (c) => Math.hypot(c.tx - p0.tx, c.ty - p0.ty) >= 2.2 && Math.hypot(c.tx - p1.tx, c.ty - p1.ty) >= 2.2
-    ) || cands[2];
+    ) ??
+    restAfterP1[0];
+
+  if (!p0 || !p1 || !p2) return null;
   return [p0, p1, p2].map((p) => ({ tx: p.tx, ty: p.ty, lit: false }));
 }
 
@@ -184,12 +210,14 @@ export function placeIslandShrine(
   spawnTx: number,
   spawnTy: number
 ): ChimeShrine | null {
+  if (anchorPts.length === 0) return null;
+
   function canPlace(tx: number, ty: number): boolean {
     if (!inBounds(tx, ty, size) || tx < 4 || ty < 4 || tx > size - 5 || ty > size - 5) return false;
     const idx = tileIndex(tx, ty, size);
     if (!reach[idx] || occupiedSet.has(idx)) return false;
-    const b = tiles[idx];
-    if (b === BIOME.WATER || b === BIOME.CHASM || b === BIOME.WIND_CHASM) return false;
+    const def = getBiomeDef(tiles[idx]);
+    if (!def?.buildable) return false;
     if (entrances.some((e) => Math.hypot(e.tx - tx, e.ty - ty) < 3.0)) return false;
     if (Math.hypot(tx - spawnTx, ty - spawnTy) < 5.5) return false;
     return true;
@@ -227,17 +255,20 @@ export function placeIslandShrine(
   if (!stones) {
     const ax = anchorPts[0].x ?? anchorPts[0].tx ?? spawnTx;
     const ay = anchorPts[0].y ?? anchorPts[0].ty ?? spawnTy;
-    stones = findFallbackShrineStones(ax, ay, 8, canPlace);
+    stones = findFallbackShrineStones(ax, ay, 8, canPlace, reach, size);
   }
 
   if (!stones) return null;
   for (const st of stones) occupiedSet.add(tileIndex(st.tx, st.ty, size));
+  const cx = Math.round(stones.reduce((s, p) => s + p.tx, 0) / stones.length);
+  const cy = Math.round(stones.reduce((s, p) => s + p.ty, 0) / stones.length);
+  const actualBiome = (tiles[tileIndex(cx, cy, size)] as BiomeId) ?? biome;
   return {
     id,
-    biome,
+    biome: actualBiome,
     tier,
-    tx: Math.round(stones.reduce((s, p) => s + p.tx, 0) / stones.length),
-    ty: Math.round(stones.reduce((s, p) => s + p.ty, 0) / stones.length),
+    tx: cx,
+    ty: cy,
     stones,
     solved: false,
     activeTimer: 0,

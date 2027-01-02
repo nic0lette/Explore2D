@@ -1,19 +1,19 @@
-import { generateOverworld, getWorldReachabilityReport } from '../src/core/worldGen.ts';
-import { generateIsland, ISLAND_ORDER } from '../src/core/islands.ts';
 import { generateDriftCave } from '../src/core/driftDungeon.ts';
+import { generateIsland, ISLAND_ORDER } from '../src/core/islands.ts';
+import { getWorldReachabilityReport } from '../src/core/worldGen.ts';
 
 const NUM_SEEDS = 100;
 let worldsPassed = 0;
 let totalCaves = 0;
 let cavesPassed = 0;
-let failures = [];
+const failures = [];
 const starterTotals = { wood: 0, stone: 0, berry: 0, fiber: 0, moss: 0 };
 const tierCounts = { 1: 0, 2: 0, 3: 0, 4: 0 };
 
 const t0 = Date.now();
 for (let s = 1; s <= NUM_SEEDS; s++) {
   const seed = `sim-seed-${s}`;
-  const world = generateOverworld(seed);
+  const world = generateIsland(seed, 'hearth_isle');
   const report = getWorldReachabilityReport(world);
 
   for (const k of Object.keys(starterTotals)) {
@@ -26,13 +26,31 @@ for (let s = 1; s <= NUM_SEEDS; s++) {
     report.starterCounts.berry >= 8 &&
     report.starterCounts.fiber >= 4;
 
-  if (report.allEntrancesReachable && starterOk) {
+  const hearthOk =
+    report.allEntrancesReachable &&
+    report.gatingOk &&
+    report.allShrinesReachable &&
+    report.allPortalsReachable &&
+    report.allNpcsReachable &&
+    report.allLoreReachable &&
+    report.exitStandableOk &&
+    report.returnStandableOk &&
+    starterOk;
+
+  if (hearthOk) {
     worldsPassed++;
   } else {
     failures.push({
       seed,
       kind: 'overworld',
       allEntrancesReachable: report.allEntrancesReachable,
+      gatingOk: report.gatingOk,
+      allShrinesReachable: report.allShrinesReachable,
+      allPortalsReachable: report.allPortalsReachable,
+      allNpcsReachable: report.allNpcsReachable,
+      allLoreReachable: report.allLoreReachable,
+      exitStandableOk: report.exitStandableOk,
+      returnStandableOk: report.returnStandableOk,
       starterCounts: report.starterCounts,
       entranceChecks: report.entranceChecks.filter((c) => !c.reachable)
     });
@@ -76,7 +94,15 @@ for (let s = 1; s <= ARCHIPELAGO_SEEDS; s++) {
     archipelagoTotal++;
     const world = generateIsland(seed, islandId);
     const report = getWorldReachabilityReport(world);
-    const islandOk = report.allEntrancesReachable && report.allShrinesReachable && report.allPortalsReachable;
+    const islandOk =
+      report.allEntrancesReachable &&
+      report.gatingOk &&
+      report.allShrinesReachable &&
+      report.allPortalsReachable &&
+      report.allNpcsReachable &&
+      report.allLoreReachable &&
+      report.exitStandableOk &&
+      report.returnStandableOk;
     if (islandOk) {
       archipelagoPassed++;
     } else {
@@ -85,8 +111,13 @@ for (let s = 1; s <= ARCHIPELAGO_SEEDS; s++) {
         kind: 'archipelago_island',
         islandId,
         allEntrancesReachable: report.allEntrancesReachable,
+        gatingOk: report.gatingOk,
         allShrinesReachable: report.allShrinesReachable,
-        allPortalsReachable: report.allPortalsReachable
+        allPortalsReachable: report.allPortalsReachable,
+        allNpcsReachable: report.allNpcsReachable,
+        allLoreReachable: report.allLoreReachable,
+        exitStandableOk: report.exitStandableOk,
+        returnStandableOk: report.returnStandableOk
       });
     }
     for (const ent of world.entrances) {
@@ -117,11 +148,21 @@ for (let s = 1; s <= ARCHIPELAGO_SEEDS; s++) {
 }
 const elapsed = Date.now() - t0;
 
-console.log(`=== Procedural Seed & Lantern Drift Verification (${NUM_SEEDS} Hearth + ${ARCHIPELAGO_SEEDS}×${extraIslands.length} Archipelago, ${elapsed}ms) ===`);
-console.log(`Overworlds passed:    ${worldsPassed}/${NUM_SEEDS} (${((worldsPassed / NUM_SEEDS) * 100).toFixed(1)}%)`);
-console.log(`Archipelago passed:   ${archipelagoPassed}/${archipelagoTotal} (${((archipelagoPassed / archipelagoTotal) * 100).toFixed(1)}%)`);
-console.log(`Lantern Drift passed: ${cavesPassed}/${totalCaves} (${((cavesPassed / totalCaves) * 100).toFixed(1)}%)`);
-console.log(`Tier breakdown:       T1=${tierCounts[1]}, T2=${tierCounts[2]}, T3=${tierCounts[3]}, T4=${tierCounts[4]}`);
+console.log(
+  `=== Procedural Seed & Lantern Drift Verification (${NUM_SEEDS} Hearth + ${ARCHIPELAGO_SEEDS}×${extraIslands.length} Archipelago, ${elapsed}ms) ===`
+);
+console.log(
+  `Overworlds passed:    ${worldsPassed}/${NUM_SEEDS} (${((worldsPassed / NUM_SEEDS) * 100).toFixed(1)}%)`
+);
+console.log(
+  `Archipelago passed:   ${archipelagoPassed}/${archipelagoTotal} (${((archipelagoPassed / archipelagoTotal) * 100).toFixed(1)}%)`
+);
+console.log(
+  `Lantern Drift passed: ${cavesPassed}/${totalCaves} (${((cavesPassed / totalCaves) * 100).toFixed(1)}%)`
+);
+console.log(
+  `Tier breakdown:       T1=${tierCounts[1]}, T2=${tierCounts[2]}, T3=${tierCounts[3]}, T4=${tierCounts[4]}`
+);
 console.log(
   `Avg starter nodes (<=14 tiles): wood=${(starterTotals.wood / NUM_SEEDS).toFixed(1)}, stone=${(starterTotals.stone / NUM_SEEDS).toFixed(1)}, berry=${(starterTotals.berry / NUM_SEEDS).toFixed(1)}, fiber=${(starterTotals.fiber / NUM_SEEDS).toFixed(1)}, moss=${(starterTotals.moss / NUM_SEEDS).toFixed(1)}`
 );

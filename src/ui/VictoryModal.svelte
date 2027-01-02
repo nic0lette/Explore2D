@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { fade, fly } from 'svelte/transition';
   import type { GameController } from '../app/gameController.ts';
   import { i18n } from '../i18n/store.svelte.ts';
+  import ModalShell from './ModalShell.svelte';
 
   interface Props {
     controller: GameController;
@@ -21,23 +21,30 @@
   );
 </script>
 
-<div id="victory-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label={i18n.t('victory.aria')} transition:fade={{ duration: 180 }}>
-  <div class="sheet-panel victory-panel" transition:fly={{ y: 24, duration: 200 }}>
+<div id="victory-modal">
+  <ModalShell
+    align="center"
+    ariaLabel={i18n.t('victory.aria')}
+    panelClass="victory-panel"
+    onClose={() => controller.closeAllModals()}
+  >
     <h2>{i18n.t('victory.title')}</h2>
-    <p>
-      {i18n.t('victory.body')}
-    </p>
-    <p id="victory-stats" class="map-stats">{statsText}</p>
+    <p>{i18n.t('victory.body')}</p>
+    <p id="victory-stats" class="muted-caption">{statsText}</p>
     <div class="settings-actions">
-      <button id="btn-victory-continue" class="btn-primary" type="button" onclick={() => controller.closeAllModals()}>{i18n.t('victory.keepExploring')}</button>
-      <button id="btn-victory-new" class="btn-secondary" type="button" onclick={() => controller.requestNewWorld()}>{i18n.t('victory.newWorld')}</button>
+      <button id="btn-victory-continue" class="btn-primary" type="button" onclick={() => controller.closeAllModals()}>
+        {i18n.t('victory.keepExploring')}
+      </button>
+      <button id="btn-victory-new" class="btn-secondary" type="button" onclick={() => controller.requestNewWorld()}>
+        {i18n.t('victory.newWorld')}
+      </button>
     </div>
-  </div>
+  </ModalShell>
 </div>
 
 <style>
   h2 {
-    font-family: "Fraunces", Georgia, ui-serif, serif;
+    font-family: var(--font-serif);
     margin: 0;
     font-size: 24px;
     color: #fff6e2;

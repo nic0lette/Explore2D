@@ -57,24 +57,24 @@
   <div class="hud-right">
     <div class="hud-buttons">
       <button id="btn-craft" class="icon-btn" type="button" aria-label={i18n.t('hud.craftAria')} title={i18n.t('hud.craftTitle')} onclick={() => controller.toggleModal('craft')}>
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
         <span id="craft-dot" class={['notif-dot', { hidden: !ui.hud.craftDot }]}></span>
       </button>
       <button id="btn-journal" class="icon-btn" type="button" aria-label={i18n.t('hud.journalAria')} title={i18n.t('hud.journalTitle')} onclick={() => controller.toggleModal('journal')}>
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
         <span id="journal-dot" class={['notif-dot journal', { hidden: ui.hud.journalUnread <= 0 }]}></span>
       </button>
       <button id="btn-map" class="icon-btn" type="button" aria-label={i18n.t('hud.mapAria')} title={i18n.t('hud.mapTitle')} onclick={() => controller.toggleModal('map')}>
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
       </button>
       <button id="btn-settings" class="icon-btn" type="button" aria-label={i18n.t('hud.settingsAria')} title={i18n.t('hud.settingsTitle')} onclick={() => controller.toggleModal('settings')}>
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
-      <button id="btn-mute" class="icon-btn" type="button" aria-label={i18n.t('hud.muteAria')} title={i18n.t('hud.muteTitle')} onclick={() => controller.toggleMute()}>
+      <button id="btn-mute" class="icon-btn" type="button" aria-pressed={ui.muted} aria-label={i18n.t('hud.muteAria')} title={i18n.t('hud.muteTitle')} onclick={() => controller.toggleMute()}>
         {#if ui.muted}
-          <svg id="icon-sound-off" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          <svg aria-hidden="true" id="icon-sound-off" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
         {:else}
-          <svg id="icon-sound-on" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          <svg aria-hidden="true" id="icon-sound-on" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
         {/if}
       </button>
     </div>
@@ -90,17 +90,18 @@
 </header>
 
 <!-- Bottom inventory & gear strip -->
-<div id="inv-strip" class={['inv-strip', { hidden: ui.isTitle }]} bind:this={invStripEl}>
+<div
+  id="inv-strip"
+  class={['inv-strip', { hidden: ui.isTitle }]}
+  role="region"
+  aria-label={i18n.t('hud.inventoryAria')}
+  bind:this={invStripEl}
+>
   {#each ui.hud.inventoryPills as pill (pill.key)}
     <span class="inv-pill">
-      <i class="inv-dot" style:background={pill.color}></i>{pill.amount} {pill.short}
+      <i class="inv-dot" style:background={pill.color} aria-hidden="true"></i>{pill.amount} {pill.short}
     </span>
   {/each}
-</div>
-
-<!-- Transient toast message -->
-<div id="toast" class={['toast', { hidden: !ui.toastVisible }]} role="status" aria-live="polite">
-  {ui.toastMessage}
 </div>
 
 <style>
@@ -115,7 +116,7 @@
     padding: calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 0 calc(12px + env(safe-area-inset-left));
     pointer-events: none;
     touch-action: manipulation;
-    z-index: 20;
+    z-index: var(--z-hud);
     gap: 10px;
   }
 
@@ -135,7 +136,6 @@
     border: 1px solid var(--panel-border);
     border-radius: 14px;
     padding: 8px 11px;
-    backdrop-filter: blur(8px);
     min-width: 148px;
     max-width: calc(100vw - 190px);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
@@ -190,7 +190,7 @@
   .vital-track {
     flex: 1;
     height: 7px;
-    background: rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.14);
     border-radius: 99px;
     overflow: hidden;
   }
@@ -217,14 +217,13 @@
     align-self: flex-start;
     max-width: calc(100vw - 140px);
     background: var(--panel-bg);
-    border: 1px solid rgba(255, 214, 102, 0.38);
+    border: 1px solid rgba(255, 214, 102, 0.4);
     border-radius: 99px;
     padding: 4px 10px;
     font-size: 11px;
     font-weight: 800;
     line-height: 1.25;
     color: #ffe9a8;
-    backdrop-filter: blur(8px);
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
     white-space: normal;
   }
@@ -236,11 +235,10 @@
     padding: 6px 10px;
     display: flex;
     flex-direction: column;
-    backdrop-filter: blur(8px);
   }
 
   #dungeon-title {
-    font-family: "Fraunces", Georgia, ui-serif, serif;
+    font-family: var(--font-serif);
     font-size: 14px;
     font-weight: 700;
     color: var(--text-main);
@@ -355,7 +353,6 @@
     background: var(--panel-bg);
     border: 1px solid var(--panel-border);
     border-radius: 99px;
-    backdrop-filter: blur(8px);
     z-index: 18;
     max-width: calc(100vw - 24px);
     overflow-x: auto;
@@ -401,35 +398,20 @@
     box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
   }
 
-  .toast {
-    position: fixed;
-    top: calc(148px + env(safe-area-inset-top));
-    left: 50%;
-    transform: translateX(-50%);
-    max-width: calc(100vw - 28px);
-    background: var(--panel-strong);
-    border: 1px solid rgba(240, 168, 63, 0.45);
-    border-radius: 16px;
-    padding: 8px 16px;
-    font-size: 13px;
-    font-weight: 800;
-    line-height: 1.3;
-    text-align: center;
-    color: #ffe9b8;
-    z-index: 40;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
-    pointer-events: none;
-    white-space: normal;
-  }
-
   @media (max-height: 480px) and (orientation: landscape) {
     #minimap-canvas {
-      width: 64px;
-      height: 64px;
+      width: 60px;
+      height: 60px;
     }
     .inv-strip {
-      bottom: calc(8px + env(safe-area-inset-bottom));
-      max-width: 48vw;
+      left: calc(12px + env(safe-area-inset-left));
+      transform: none;
+      bottom: calc(10px + env(safe-area-inset-bottom));
+      max-width: calc(100vw - 220px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    }
+    .placement-bar {
+      top: calc(12px + env(safe-area-inset-top));
+      max-width: calc(100vw - 380px);
     }
   }
 </style>

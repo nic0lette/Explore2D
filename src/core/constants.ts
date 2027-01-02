@@ -2,18 +2,10 @@
  * Shared gameplay, physics, biome, tile, and survival tuning constants.
  */
 
-import type {
-  HearthTierDef,
-  ResourceId,
-  ResourceMeta,
-  TierInfo,
-  TierNumber
-} from './types.ts';
+import type { HearthTierDef, ResourceId, ResourceMeta, TierInfo, TierNumber } from './types.ts';
 
 export const WORLD_SIZE = 96;
 export const OW_TILE = 32;
-export const SPAWN_TX = 48;
-export const SPAWN_TY = 48;
 
 export const BIOME = {
   WATER: 0,
@@ -53,9 +45,21 @@ export const RESOURCE_META: Record<ResourceId, ResourceMeta> = {
   fiber: { labelKey: 'resource.fiber.label', color: '#88b86d', shortKey: 'resource.fiber.short' },
   moss: { labelKey: 'resource.moss.label', color: '#58c9b9', shortKey: 'resource.moss.short' },
   crystal: { labelKey: 'resource.crystal.label', color: '#9cd6f5', shortKey: 'resource.crystal.short' },
-  amber_shard: { labelKey: 'resource.amber_shard.label', color: '#f3a83b', shortKey: 'resource.amber_shard.short' },
-  echo_crystal: { labelKey: 'resource.echo_crystal.label', color: '#45d4c5', shortKey: 'resource.echo_crystal.short' },
-  gale_feather: { labelKey: 'resource.gale_feather.label', color: '#9ad8ff', shortKey: 'resource.gale_feather.short' },
+  amber_shard: {
+    labelKey: 'resource.amber_shard.label',
+    color: '#f3a83b',
+    shortKey: 'resource.amber_shard.short'
+  },
+  echo_crystal: {
+    labelKey: 'resource.echo_crystal.label',
+    color: '#45d4c5',
+    shortKey: 'resource.echo_crystal.short'
+  },
+  gale_feather: {
+    labelKey: 'resource.gale_feather.label',
+    color: '#9ad8ff',
+    shortKey: 'resource.gale_feather.short'
+  },
   sunstone: { labelKey: 'resource.sunstone.label', color: '#ffcf56', shortKey: 'resource.sunstone.short' }
 };
 
@@ -65,6 +69,15 @@ export const STRUCTURE = {
   BRIDGE: 'bridge',
   WAYSTONE: 'waystone',
   WIND_CHIME: 'wind_chime'
+} as const;
+
+export const GEAR = {
+  LANTERN: 'lantern',
+  CLOAK: 'cloak',
+  WALL_GLOVES: 'wall_gloves',
+  SPRING_BOOTS: 'spring_boots',
+  GLIDER: 'glider',
+  RESONANCE_CHARM: 'resonance_charm'
 } as const;
 
 // Overworld player tuning
@@ -95,7 +108,7 @@ export const OW_PLAYER = {
   FORAGE_STREAK_WINDOW: 4.5,
   FORAGE_STREAK_CHARM_MULT: 1.35,
   STREAK_GATHER_SEC: 0.55,
-  TAILWIND_SPEED_MULT: 1.30,
+  TAILWIND_SPEED_MULT: 1.3,
   TAILWIND_DURATION: 4.0,
   WIND_CHIME_RADIUS_TILES: 3.5
 } as const;
@@ -105,9 +118,9 @@ export const DRIFT_TUNING = {
   PULSE_SPEED: 245,
   PULSE_UP_VEL: -230,
   PULSE_RADIUS: 96,
-  PULSE_LANTERN_MULT: 1.30,
+  PULSE_LANTERN_MULT: 1.3,
   PULSE_CHARM_MULT: 1.25,
-  PULSE_CD_BASE: 1.40,
+  PULSE_CD_BASE: 1.4,
   PULSE_CD_CLOAK: 1.15,
   PULSE_CD_GLIDER: 0.94,
   PULSE_CD_SURGE: 0.82,
@@ -119,8 +132,10 @@ export const DRIFT_TUNING = {
   HOOP_BOOST: 195,
   BUD_UPDRAFT_VY: -215,
   BUD_UPDRAFT_R: 72,
-  BUD_UPDRAFT_SEC: 2.6
-};
+  BUD_UPDRAFT_SEC: 2.6,
+  WARMTH_DRAIN_TIER_ADD: 0.03,
+  MAX_COMBO_REWARDS: 4
+} as const;
 
 // Sanctuary Hearth upgrade tiers (Lv 1–4)
 export const HEARTH_TIERS: Record<number, HearthTierDef> = {
@@ -181,14 +196,13 @@ export const SURVIVAL = {
   WARMTH_DRAIN_DRIFT_MULT: 1.45,
   WARMTH_DRAIN_TUNDRA_MULT: 1.55,
   WARMTH_DRAIN_TAIGA_MULT: 1.35,
-  WARMTH_DRAIN_BOG_MULT: 1.20,
+  WARMTH_DRAIN_BOG_MULT: 1.2,
   WARMTH_DRAIN_HOT_DAY_MULT: 0.15,
   WARMTH_REGEN_HOT_SPRING: 9.0,
   HEAT_ENERGY_DRAIN_MULT: 1.45,
   OASIS_ENERGY_MULT: 0.55,
   BOG_SPEED_MULT: 0.88,
   WARMTH_DRAIN_DUNGEON_BASE: 0.12,
-  WARMTH_DRAIN_DUNGEON_TIER_ADD: 0.06,
   WARMTH_REGEN_FIRE: 16.0,
   WARMTH_REGEN_SUNSTONE: 1.8,
   FIRE_AURA_TILES: 4.5,

@@ -3,19 +3,18 @@
  * mystery journal state, and deterministic NPC/lore POI placement.
  */
 
-import { BIOME, RESOURCE } from './constants.ts';
-import { mulberry32, randRange } from './prng.ts';
-import { createEmptyStoryState } from './saveSchema.ts';
-import { bfsReachable, inBounds, tileIndex } from './worldGen.ts';
-import { finalizeNodeMap, removeNodesNear } from './worldGenHelpers.ts';
+import { getBiomeDef } from '../data/biomes.ts';
 import {
   DIALOGUES,
   JOURNAL_ENTRY_BY_ID,
   LORE_POI_SPECS,
-  NPC_SPECS,
   NPC_SPEC_BY_ID,
+  NPC_SPECS,
+  STORY_EVENT_TRIGGERS,
   STORY_QUEST_BY_ID
 } from '../data/story.ts';
+import { mulberry32, randRange } from './prng.ts';
+import { createEmptyStoryState } from './saveSchema.ts';
 import type {
   ActiveDialogueSession,
   DialogueChoice,
@@ -30,6 +29,8 @@ import type {
   WorldNpc,
   WorldState
 } from './types.ts';
+import { bfsReachable, inBounds, tileIndex } from './worldGen.ts';
+import { finalizeNodeMap, removeNodesNear } from './worldGenHelpers.ts';
 
 function ensureStory(state: GameState): StoryState {
   if (!state.story) {
@@ -73,6 +74,19 @@ export function evaluateCondition(state: GameState, cond?: StoryCondition): bool
   if (cond.hasEntry !== undefined && !story.discoveredEntries.includes(cond.hasEntry)) {
     return false;
   }
+  if (
+    cond.hasAnyEntry !== undefined &&
+    !cond.hasAnyEntry.some((id) => story.discoveredEntries.includes(id))
+  ) {
+    return false;
+  }
+  if (
+    cond.anyOf !== undefined &&
+    cond.anyOf.length > 0 &&
+    !cond.anyOf.some((sub) => evaluateCondition(state, sub))
+  ) {
+    return false;
+  }
   if (cond.questStatus !== undefined) {
     const q = story.quests[cond.questStatus.id];
     if (!q || q.status !== cond.questStatus.status) return false;
@@ -95,10 +109,17 @@ function unlockEntry(
     type: 'journal_unlock',
     entryId,
     titleKey: def.titleKey,
-    x: pos?.x,
-    y: pos?.y
+    ...(pos !== undefined ? { x: pos.x, y: pos.y } : {})
   });
   return true;
+}
+
+function reconcileInitialStep(state: GameState, questId: string, maxStep: number): number {
+  if (questId === 'quest-echoes') {
+    if (state.unlockedIslands?.has('amber_atoll')) return Math.min(2, maxStep);
+    if (state.clearedDungeons.size > 0) return Math.min(1, maxStep);
+  }
+  return 0;
 }
 
 function startQuest(state: GameState, questId: string, events: GameEvent[]): boolean {
@@ -106,7 +127,8 @@ function startQuest(state: GameState, questId: string, events: GameEvent[]): boo
   if (!def) return false;
   const story = ensureStory(state);
   if (story.quests[questId]) return false;
-  story.quests[questId] = { id: questId, status: 'active', stepIndex: 0 };
+  const stepIndex = reconcileInitialStep(state, questId, Math.max(0, def.steps.length - 1));
+  story.quests[questId] = { id: questId, status: 'active', stepIndex };
   events.push({
     type: 'quest_update',
     questId,
@@ -134,6 +156,8 @@ function completeQuest(state: GameState, questId: string, events: GameEvent[]): 
   const story = ensureStory(state);
   const existing = story.quests[questId];
   if (existing?.status === 'completed') return false;
+  // Do not fire phantom "Quest Complete" toasts for quests the player never started
+  if (!existing) return false;
   story.quests[questId] = {
     id: questId,
     status: 'completed',
@@ -259,35 +283,29 @@ export function advanceDialogueSession(
   };
 }
 
-export function syncStoryProgressFromEvents(
-  state: GameState,
-  events: readonly GameEvent[]
-): GameEvent[] {
+export function syncStoryProgressFromEvents(state: GameState, events: readonly GameEvent[]): GameEvent[] {
   const out: GameEvent[] = [];
   for (const ev of events) {
-    if (ev.type === 'enter_dungeon') {
-      unlockEntry(state, 'entry-drifting-caverns', out);
-      advanceQuest(state, 'quest-echoes', 1);
-    } else if (ev.type === 'shrine_complete') {
-      unlockEntry(state, 'entry-chime-shrines', out, { x: ev.x, y: ev.y });
-    } else if (ev.type === 'portal_repaired') {
-      unlockEntry(state, 'entry-sea-chart', out, { x: ev.x, y: ev.y });
-      if (ev.targetIslandId === 'amber_atoll') {
-        advanceQuest(state, 'quest-echoes', 2);
-      }
-    } else if (ev.type === 'island_travel') {
-      if (ev.islandId === 'amber_atoll') {
-        unlockEntry(state, 'entry-sea-chart', out);
-      } else if (ev.islandId === 'rime_crag') {
-        unlockEntry(state, 'entry-glacial-springs', out);
-      }
-    } else if (ev.type === 'relic' && ev.reward === RESOURCE.SUNSTONE) {
-      unlockEntry(state, 'entry-sunstone-awakened', out, { x: ev.x, y: ev.y });
-      completeQuest(state, 'quest-echoes', out);
-      completeQuest(state, 'quest-skyward-beacon', out);
+    for (const trig of STORY_EVENT_TRIGGERS) {
+      if (trig.eventType !== ev.type) continue;
+      if (trig.targetIslandId && (!('targetIslandId' in ev) || ev.targetIslandId !== trig.targetIslandId))
+        continue;
+      if (trig.islandId && (!('islandId' in ev) || ev.islandId !== trig.islandId)) continue;
+      if (trig.reward && (!('reward' in ev) || ev.reward !== trig.reward)) continue;
+      const pos =
+        trig.includePos && 'x' in ev && 'y' in ev && typeof ev.x === 'number' && typeof ev.y === 'number'
+          ? { x: ev.x, y: ev.y }
+          : undefined;
+      if (trig.unlockEntry) unlockEntry(state, trig.unlockEntry, out, pos);
+      if (trig.advanceQuest) advanceQuest(state, trig.advanceQuest.id, trig.advanceQuest.stepIndex);
+      if (trig.completeQuest) completeQuest(state, trig.completeQuest, out);
     }
   }
   return out;
+}
+
+export function isLorePoiRead(state: GameState, poi: Pick<LorePoi, 'id'>): boolean {
+  return Boolean(state.story?.flags?.[`poi_read_${poi.id}`]);
 }
 
 export function markJournalEntryRead(state: GameState, entryId: string): boolean {
@@ -324,22 +342,14 @@ export function hasNpcNewDialogue(state: GameState, npc: WorldNpc): boolean {
   const spec = NPC_SPEC_BY_ID[npc.id];
   if (!spec) return false;
   if (!story.flags[spec.metFlag]) return true;
-  if (state.hasSunstone) {
-    const celebratedFlag =
-      npc.id === 'npc-rowan'
-        ? 'rowan_celebrated_sunstone'
-        : npc.id === 'npc-talia'
-          ? 'talia_celebrated_sunstone'
-          : 'soren_celebrated_sunstone';
-    if (!story.flags[celebratedFlag]) return true;
-  }
+  if (state.hasSunstone && !story.flags[spec.celebratedFlag]) return true;
   return false;
 }
 
 function isCleanStoryTile(
   world: WorldState,
   reach: Uint8Array,
-  occupied: Set<number>,
+  placed: ReadonlyArray<{ tx: number; ty: number }>,
   tx: number,
   ty: number,
   nodeClearance: 'wide' | 'tile' | 'none'
@@ -347,11 +357,9 @@ function isCleanStoryTile(
   const size = world.size;
   if (!inBounds(tx, ty, size) || tx < 4 || ty < 4 || tx > size - 5 || ty > size - 5) return false;
   const idx = tileIndex(tx, ty, size);
-  if (!reach[idx] || occupied.has(idx)) return false;
-  const b = world.tiles[idx];
-  if (b === BIOME.WATER || b === BIOME.CHASM || b === BIOME.WIND_CHASM || b === BIOME.HOT_SPRING) {
-    return false;
-  }
+  if (!reach[idx]) return false;
+  if (!getBiomeDef(world.tiles[idx])?.buildable) return false;
+  if (placed.some((p) => Math.hypot(p.tx - tx, p.ty - ty) < 2.2)) return false;
   if (world.structures.some((s) => Math.hypot(s.tx - tx, s.ty - ty) < 2.2)) return false;
   if (world.entrances.some((e) => Math.hypot(e.tx - tx, e.ty - ty) < 2.8)) return false;
   if ((world.portals || []).some((p) => Math.hypot(p.tx - tx, p.ty - ty) < 2.4)) return false;
@@ -378,7 +386,7 @@ function isCleanStoryTile(
 function pickStorySpot(
   world: WorldState,
   reach: Uint8Array,
-  occupied: Set<number>,
+  placed: ReadonlyArray<{ tx: number; ty: number }>,
   rng: () => number,
   minDist: number,
   maxDist: number
@@ -392,34 +400,49 @@ function pickStorySpot(
       const d = randRange(rng, minDist, maxDist);
       const tx = Math.round(sx + Math.cos(ang) * d);
       const ty = Math.round(sy + Math.sin(ang) * d);
-      if (isCleanStoryTile(world, reach, occupied, tx, ty, clearance)) {
+      if (isCleanStoryTile(world, reach, placed, tx, ty, clearance)) {
         return { tx, ty };
       }
     }
   }
 
   // Deterministic spiral fallback around spawn on BFS-reachable terrain
-  for (let r = 2; r <= 24; r++) {
+  for (let r = 2; r <= 28; r++) {
     for (let oy = -r; oy <= r; oy++) {
       for (let ox = -r; ox <= r; ox++) {
         if (Math.abs(ox) !== r && Math.abs(oy) !== r) continue;
         const tx = sx + ox;
         const ty = sy + oy;
-        if (isCleanStoryTile(world, reach, occupied, tx, ty, 'none')) {
+        if (isCleanStoryTile(world, reach, placed, tx, ty, 'none')) {
           return { tx, ty };
         }
       }
     }
   }
 
-  return { tx: Math.min(world.size - 4, sx + 3), ty: sy };
+  // Last-resort reachable tile search honoring inter-POI spacing
+  for (let ty = 4; ty < world.size - 4; ty++) {
+    for (let tx = 4; tx < world.size - 4; tx++) {
+      const idx = tileIndex(tx, ty, world.size);
+      if (
+        reach[idx] &&
+        getBiomeDef(world.tiles[idx])?.buildable &&
+        placed.every((p) => Math.hypot(p.tx - tx, p.ty - ty) >= 2.2)
+      ) {
+        return { tx, ty };
+      }
+    }
+  }
+  return { tx: sx, ty: sy };
 }
 
-export function placeIslandStoryPois(world: WorldState): void {
+export function placeIslandStoryPois(world: WorldState, precomputedReach?: Uint8Array): void {
   const rng = mulberry32(world.seedNum ^ 0x6b7c8d9e);
-  const reach = bfsReachable(world.tiles, world.bridgeTiles, world.spawn.tx, world.spawn.ty, {}, world.size);
-  const occupied = new Set<number>();
-  occupied.add(tileIndex(world.spawn.tx, world.spawn.ty, world.size));
+  const reach =
+    precomputedReach && precomputedReach.length >= world.size * world.size
+      ? precomputedReach
+      : bfsReachable(world.tiles, world.bridgeTiles, world.spawn.tx, world.spawn.ty, {}, world.size);
+  const placed: Array<{ tx: number; ty: number }> = [{ tx: world.spawn.tx, ty: world.spawn.ty }];
 
   const npcs: WorldNpc[] = [];
   const lorePois: LorePoi[] = [];
@@ -427,12 +450,11 @@ export function placeIslandStoryPois(world: WorldState): void {
 
   for (const spec of NPC_SPECS) {
     if (spec.islandId !== world.islandId) continue;
-    const spot = pickStorySpot(world, reach, occupied, rng, spec.minDist, spec.maxDist);
-    occupied.add(tileIndex(spot.tx, spot.ty, world.size));
-    if (world.nodeAt.get(tileIndex(spot.tx, spot.ty, world.size))) {
-      removeNodesNear(world.nodes, spot.tx, spot.ty, 0.5);
-      removedNode = true;
-    }
+    const spot = pickStorySpot(world, reach, placed, rng, spec.minDist, spec.maxDist);
+    placed.push(spot);
+    const beforeCount = world.nodes.length;
+    removeNodesNear(world.nodes, spot.tx, spot.ty, 1.6);
+    if (world.nodes.length !== beforeCount) removedNode = true;
     npcs.push({
       id: spec.id,
       role: spec.role,
@@ -449,12 +471,11 @@ export function placeIslandStoryPois(world: WorldState): void {
 
   for (const spec of LORE_POI_SPECS) {
     if (spec.islandId !== world.islandId) continue;
-    const spot = pickStorySpot(world, reach, occupied, rng, spec.minDist, spec.maxDist);
-    occupied.add(tileIndex(spot.tx, spot.ty, world.size));
-    if (world.nodeAt.get(tileIndex(spot.tx, spot.ty, world.size))) {
-      removeNodesNear(world.nodes, spot.tx, spot.ty, 0.5);
-      removedNode = true;
-    }
+    const spot = pickStorySpot(world, reach, placed, rng, spec.minDist, spec.maxDist);
+    placed.push(spot);
+    const beforeCount = world.nodes.length;
+    removeNodesNear(world.nodes, spot.tx, spot.ty, 1.6);
+    if (world.nodes.length !== beforeCount) removedNode = true;
     lorePois.push({
       id: spec.id,
       kind: spec.kind,

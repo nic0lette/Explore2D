@@ -23,32 +23,10 @@
   }: Props = $props();
 
   const ui = $derived(controller.ui);
-  let btnEatEl = $state<HTMLButtonElement | null>(null);
-  let lastEatTouchMs = 0;
-
-  $effect(() => {
-    const el = btnEatEl;
-    if (!el) return;
-    const onTouchStart = (e: TouchEvent): void => {
-      e.preventDefault();
-      lastEatTouchMs = Date.now();
-      controller.eatBerry();
-    };
-    const onClick = (): void => {
-      if (Date.now() - lastEatTouchMs < 400) return;
-      controller.eatBerry();
-    };
-    el.addEventListener('touchstart', onTouchStart, { passive: false });
-    el.addEventListener('click', onClick);
-    return () => {
-      el.removeEventListener('touchstart', onTouchStart);
-      el.removeEventListener('click', onClick);
-    };
-  });
 </script>
 
 <div id="touch-layer" class={{ hidden: ui.isTitle }} aria-hidden={ui.isTitle}>
-  <div id="stick-zone" bind:this={stickZone}></div>
+  <div id="stick-zone" style:top={ui.stickTopPx} bind:this={stickZone}></div>
   <div id="stick-base" bind:this={stickBase}>
     <div id="stick-ring" bind:this={stickRing}></div>
     <div id="stick-knob" bind:this={stickKnob}></div>
@@ -60,9 +38,9 @@
       class={['touch-mini', { hidden: !ui.hud.eatVisible }]}
       type="button"
       aria-label={i18n.t('hud.eatBerryAria')}
-      bind:this={btnEatEl}
+      onclick={() => controller.eatBerry()}
     >
-      <span class="mini-dot berry"></span>
+      <span class="mini-dot berry" aria-hidden="true"></span>
       <span id="eat-count">{i18n.formatNumber(ui.hud.berryCount)}</span>
     </button>
     <button
@@ -78,7 +56,7 @@
       class={['touch-btn primary', { 'in-cave': ui.hud.inCave, cooling: ui.hud.cooling }]}
       style:--cd-pct="{ui.hud.cdPct}%"
       type="button"
-      aria-label={i18n.t('hud.pulseAria')}
+      aria-label={ui.hud.inCave ? i18n.t('hud.pulse') : i18n.t('hud.dash')}
       bind:this={btnPulse}
     >
       <span id="pulse-label">{ui.hud.pulseLabel}</span>
@@ -90,7 +68,7 @@
   #touch-layer {
     position: fixed;
     inset: 0;
-    z-index: 14;
+    z-index: var(--z-touch);
     pointer-events: none;
     touch-action: none;
     -webkit-touch-callout: none;
@@ -248,14 +226,14 @@
 
   .touch-btn {
     pointer-events: auto;
-    touch-action: none;
+    touch-action: manipulation;
     min-width: 72px;
     height: 72px;
     padding: 0 14px;
     border-radius: 999px;
     border: 2px solid rgba(246, 239, 224, 0.35);
     color: #1f241e;
-    font-family: "Nunito", sans-serif;
+    font-family: var(--font-sans);
     font-size: 13px;
     font-weight: 800;
     letter-spacing: 0.02em;
@@ -270,12 +248,12 @@
 
   .touch-btn.primary {
     background: linear-gradient(145deg, #ffd473, #ea9d34);
-    width: 88px;
-    height: 88px;
+    width: 82px;
+    height: 82px;
   }
 
   .touch-btn.secondary {
-    background: rgba(246, 239, 224, 0.9);
+    background: rgba(246, 239, 224, 0.92);
     min-width: 74px;
     max-width: 150px;
     height: 74px;
@@ -288,10 +266,7 @@
   #btn-pulse {
     position: relative;
     overflow: hidden;
-    width: 72px;
-    height: 72px;
     padding: 0 8px;
-    font-size: 13px;
     line-height: 1.1;
   }
 
@@ -319,7 +294,7 @@
 
   .touch-mini {
     pointer-events: auto;
-    touch-action: none;
+    touch-action: manipulation;
     height: 44px;
     padding: 0 12px;
     margin-bottom: 6px;
@@ -344,21 +319,15 @@
 
   @media (max-height: 480px) and (orientation: landscape) {
     #action-cluster {
-      bottom: calc(16px + env(safe-area-inset-bottom));
+      bottom: calc(12px + env(safe-area-inset-bottom));
     }
     .touch-btn.primary {
-      width: 76px;
-      height: 76px;
+      width: 72px;
+      height: 72px;
     }
     .touch-btn.secondary {
-      height: 62px;
-      min-width: 66px;
-    }
-  }
-
-  @media (min-width: 900px) {
-    #action-cluster {
-      bottom: calc(56px + env(safe-area-inset-bottom));
+      height: 60px;
+      min-width: 64px;
     }
   }
 </style>

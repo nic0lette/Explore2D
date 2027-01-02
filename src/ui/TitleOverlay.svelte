@@ -4,6 +4,7 @@
   import type { SaveSlotId } from '../core/types.ts';
   import type { GameController } from '../app/gameController.ts';
   import { i18n } from '../i18n/store.svelte.ts';
+  import { prefersReducedMotion } from './reducedMotion.svelte.ts';
 
   interface Props {
     controller: GameController;
@@ -23,16 +24,17 @@
       return {
         slotId: entry.slotId,
         num,
+        corrupt: entry.corrupt,
         isSelected: entry.slotId === ui.activeSlotId,
         meta,
-        title: i18n.t('slots.label', { num }),
+        title: i18n.t('slots.label', { num: i18n.formatNumber(num) }),
         metaText: meta
           ? i18n.t('slots.meta', {
               day: i18n.formatNumber(meta.day),
               island: i18n.tKey(ISLAND_DEFS[meta.islandId]?.shortNameKey || 'island.fallbackShort')
             })
           : '',
-        deleteAria: i18n.t('slots.deleteAria', { num })
+        deleteAria: i18n.t('slots.deleteAria', { num: i18n.formatNumber(num) })
       };
     })
   );
@@ -41,9 +43,10 @@
     slotRows.find((r) => r.slotId === ui.activeSlotId) ?? slotRows[0] ?? null
   );
   const activeSlotMeta = $derived(activeSlot?.meta ?? null);
+  const fadeMs = $derived(prefersReducedMotion() ? 0 : 160);
 </script>
 
-<section id="title-overlay" class="overlay" transition:fade={{ duration: 180 }}>
+<section id="title-overlay" class="overlay scroll-pane" transition:fade={{ duration: fadeMs }}>
   <div class="title-card">
     <h1>{i18n.t('app.title')}</h1>
     <p class="subtitle">
@@ -54,7 +57,7 @@
       <div class="slots-heading">{i18n.t('slots.heading')}</div>
       <div class="slots-grid" role="radiogroup" aria-label={i18n.t('slots.heading')}>
         {#each slotRows as row (row.slotId)}
-          <div class={['slot-card', { selected: row.isSelected, occupied: Boolean(row.meta) }]}>
+          <div class={['slot-card', { selected: row.isSelected, occupied: Boolean(row.meta), corrupt: row.corrupt }]}>
             <button
               id="btn-select-{row.slotId}"
               class="slot-main"
@@ -67,11 +70,13 @@
               {#if row.meta}
                 <span class="slot-meta">{row.metaText}</span>
                 <span class="slot-seed">{row.meta.seed}</span>
+              {:else if row.corrupt}
+                <span class="slot-corrupt">!</span>
               {:else}
                 <span class="slot-empty">{i18n.t('slots.empty')}</span>
               {/if}
             </button>
-            {#if row.meta}
+            {#if row.meta || row.corrupt}
               <button
                 id="btn-delete-{row.slotId}"
                 class="slot-delete"
@@ -89,7 +94,7 @@
     <div class="title-actions">
       {#if activeSlot && activeSlotMeta}
         <button id="btn-continue" class="btn-primary" type="button" onclick={() => controller.continueSlot(activeSlot.slotId)}>
-          {i18n.t('slots.continue', { num: activeSlot.num, day: i18n.formatNumber(activeSlotMeta.day) })}
+          {i18n.t('slots.continue', { num: i18n.formatNumber(activeSlot.num), day: i18n.formatNumber(activeSlotMeta.day) })}
         </button>
       {/if}
       <button
@@ -129,27 +134,31 @@
     position: fixed;
     inset: 0;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: center;
-    padding: 16px;
-    background: radial-gradient(circle at center, rgba(22, 30, 24, 0.25), rgba(16, 22, 18, 0.62));
+    padding:
+      max(16px, env(safe-area-inset-top))
+      max(16px, env(safe-area-inset-right))
+      max(16px, env(safe-area-inset-bottom))
+      max(16px, env(safe-area-inset-left));
+    background: radial-gradient(circle at center, rgba(22, 30, 24, 0.25), rgba(16, 22, 18, 0.66));
     z-index: 50;
-    overflow-y: auto;
   }
 
   .title-card {
+    margin: auto;
     width: min(420px, 100%);
     background: var(--panel-strong);
     border: 1px solid var(--panel-border);
     border-radius: 24px;
-    padding: 24px 22px 20px;
+    padding: 24px 20px 20px;
     text-align: center;
     box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
     backdrop-filter: blur(10px);
   }
 
   .title-card h1 {
-    font-family: "Fraunces", Georgia, ui-serif, serif;
+    font-family: var(--font-serif);
     font-size: 36px;
     line-height: 1.05;
     margin: 0 0 8px;
@@ -187,26 +196,31 @@
   .slot-card {
     position: relative;
     border-radius: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.05);
     transition: border-color 140ms ease, background 140ms ease;
     min-width: 0;
   }
 
   .slot-card.selected {
-    border-color: rgba(240, 168, 63, 0.85);
-    background: rgba(240, 168, 63, 0.12);
+    border-color: rgba(240, 168, 63, 0.88);
+    background: rgba(240, 168, 63, 0.14);
     box-shadow: 0 0 0 1px rgba(240, 168, 63, 0.35);
+  }
+
+  .slot-card.corrupt {
+    border-color: rgba(235, 118, 118, 0.6);
   }
 
   .slot-main {
     width: 100%;
     height: 100%;
+    min-height: 58px;
     padding: 8px 7px;
     border: none;
     background: transparent;
     color: var(--text-main);
-    font-family: "Nunito", sans-serif;
+    font-family: var(--font-sans);
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -220,7 +234,7 @@
     font-size: 11px;
     font-weight: 800;
     color: var(--text-main);
-    padding-inline-end: 16px;
+    padding-inline-end: 24px;
   }
 
   .slot-meta {
@@ -235,7 +249,7 @@
   }
 
   .slot-seed {
-    font-size: 9px;
+    font-size: 10px;
     color: var(--text-muted);
     max-width: 100%;
     overflow: hidden;
@@ -246,20 +260,26 @@
   .slot-empty {
     font-size: 10px;
     font-weight: 700;
-    color: rgba(201, 192, 171, 0.6);
+    color: var(--text-muted);
+  }
+
+  .slot-corrupt {
+    font-size: 11px;
+    font-weight: 800;
+    color: #ffb0b0;
   }
 
   .slot-delete {
     position: absolute;
-    top: 3px;
-    inset-inline-end: 3px;
-    width: 20px;
-    height: 20px;
+    top: 2px;
+    inset-inline-end: 2px;
+    width: 36px;
+    height: 36px;
     border: none;
-    border-radius: 99px;
-    background: rgba(229, 106, 106, 0.22);
-    color: #ffb8b8;
-    font-size: 13px;
+    border-radius: 10px;
+    background: rgba(229, 106, 106, 0.24);
+    color: #ffcccc;
+    font-size: 16px;
     line-height: 1;
     font-weight: 800;
     display: inline-flex;
@@ -269,7 +289,7 @@
   }
 
   .slot-delete:hover {
-    background: rgba(229, 106, 106, 0.42);
+    background: rgba(229, 106, 106, 0.44);
     color: #fff;
   }
 
@@ -307,9 +327,9 @@
     padding: 7px 10px;
     border-radius: 10px;
     border: 1px solid var(--panel-border);
-    background: rgba(0, 0, 0, 0.25);
+    background: rgba(0, 0, 0, 0.28);
     color: var(--text-main);
-    font-family: "Nunito", sans-serif;
+    font-family: var(--font-sans);
     font-size: 13px;
     font-weight: 700;
     user-select: text;
@@ -319,6 +339,7 @@
   .hint-line {
     margin: 0;
     font-size: 11px;
-    color: rgba(201, 192, 171, 0.78);
+    color: var(--text-muted);
+    line-height: 1.35;
   }
 </style>

@@ -4,16 +4,21 @@
   "private": true,
   "type": "module",
   "description": "Mobile-first procedural peaceful survival prototype with top-down overworld and drifting lantern caverns",
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "lint": "biome check",
+    "lint:fix": "biome check --write",
     "check": "tsc --noEmit --runExternalCode && svelte-check --tsconfig ./tsconfig.json",
+    "verify:fast": "npm run lint && npm run check && npm test",
     "start": "node server.js",
-    "test": "node sim/test-caves.mjs && node sim/test-input.mjs && node sim/test-story.mjs",
-    "test:caves": "node sim/test-caves.mjs",
-    "test:input": "node sim/test-input.mjs",
-    "test:story": "node sim/test-story.mjs",
+    "test": "node --test tests/fast/*.test.mjs",
+    "test:e2e": "playwright test",
+    "test:slow": "node --test tests/slow/*.test.mjs && npm run sim:seeds && npm run sim:play && npm run sim:cave-fun && npm run sim:overworld-fun && npm run build && npm run sim:pwa && npm run test:e2e",
     "sim:seeds": "node sim/verify-seeds.mjs",
     "sim:play": "node sim/simulate-playthrough.mjs",
     "sim:cave-fun": "node sim/sim-cave-fun.mjs",
@@ -21,9 +26,11 @@
     "sim:tune": "node sim/tune-physics.mjs",
     "sim:i18n": "node sim/verify-i18n.mjs",
     "sim:pwa": "node sim/verify-pwa.mjs",
-    "sim:all": "npm run check && npm run build && npm test && npm run sim:seeds && npm run sim:play && npm run sim:cave-fun && npm run sim:overworld-fun && npm run sim:i18n && npm run sim:pwa"
+    "sim:all": "npm run verify:fast && npm run test:slow"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@playwright/test": "^1.66.1",
     "@sveltejs/ts-content-mapper": "^0.2.2",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@types/node": "^26.6.12",

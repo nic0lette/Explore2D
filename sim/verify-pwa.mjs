@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,14 +30,20 @@ assert.ok(fs.existsSync(DIST), 'Missing dist/ directory. Run "npm run build" fir
 for (const file of ['.nojekyll', 'index.html', 'manifest.webmanifest', 'sw.js']) {
   assert.ok(fs.existsSync(path.join(DIST, file)), `Missing required dist file: ${file}`);
 }
-console.log('  PASS  Required GitHub Pages / PWA dist files exist');
+execFileSync(process.execPath, ['--check', path.join(DIST, 'sw.js')]);
+console.log('  PASS  Required GitHub Pages / PWA dist files exist & dist/sw.js parses cleanly');
 
 // 2. Manifest validation
 const publicManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/manifest.webmanifest'), 'utf8'));
 const manifest = JSON.parse(fs.readFileSync(path.join(DIST, 'manifest.webmanifest'), 'utf8'));
+assert.equal(manifest.id, './', 'manifest id must be "./"');
 assert.equal(manifest.start_url, './', 'manifest start_url must be "./"');
 assert.equal(manifest.scope, './', 'manifest scope must be "./"');
-assert.equal(manifest.version, publicManifest.version, 'dist manifest version must match public/manifest.webmanifest');
+assert.equal(
+  manifest.version,
+  publicManifest.version,
+  'dist manifest version must match public/manifest.webmanifest'
+);
 assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 3, 'Expected at least 3 manifest icons');
 
 for (const icon of manifest.icons) {
@@ -59,7 +66,15 @@ for (const icon of manifest.icons) {
 }
 console.log('  PASS  dist/manifest.webmanifest & icon headers/dimensions valid');
 
-// 3. Service Worker precache completeness
+// 3. index.html local asset references exist in dist/
+const indexHtml = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
+for (const match of indexHtml.matchAll(/(?:src|href)="(\.\/[^"#?]+)"/g)) {
+  const rel = match[1].slice(2);
+  assert.ok(fs.existsSync(path.join(DIST, rel)), `dist/index.html references missing file: ${match[1]}`);
+}
+console.log('  PASS  All dist/index.html asset references resolve');
+
+// 4. Service Worker precache completeness
 const swSource = fs.readFileSync(path.join(DIST, 'sw.js'), 'utf8');
 const match = swSource.match(/const\s+PRECACHE_ASSETS\s*=\s*(\[[\s\S]*?\]);/);
 assert.ok(match, 'Could not find PRECACHE_ASSETS array in dist/sw.js');
@@ -77,10 +92,16 @@ const distAssets = listFiles(DIST)
   .filter((f) => f !== 'sw.js' && f !== '.nojekyll')
   .map((f) => `./${f}`);
 const missingFromSw = distAssets.filter((f) => !precacheList.includes(f));
-assert.deepEqual(missingFromSw, [], `dist/ files missing from dist/sw.js PRECACHE_ASSETS: ${missingFromSw.join(', ')}`);
-console.log(`  PASS  dist/sw.js precaches all ${precacheList.length} entries (${distAssets.length} emitted files)`);
+assert.deepEqual(
+  missingFromSw,
+  [],
+  `dist/ files missing from dist/sw.js PRECACHE_ASSETS: ${missingFromSw.join(', ')}`
+);
+console.log(
+  `  PASS  dist/sw.js precaches all ${precacheList.length} entries (${distAssets.length} emitted files)`
+);
 
-// 4. Relative-path audit across emitted dist/ artifacts
+// 5. Relative-path audit across emitted dist/ artifacts
 const builtAssetFiles = listFiles(DIST).filter((f) => /\.(html|js|css)$/.test(f));
 const badPatterns = [
   /(['"(])\/assets\//,
@@ -102,22 +123,21 @@ for (const rel of builtAssetFiles) {
 assert.deepEqual(violations, [], `Found root-absolute paths: ${violations.join('; ')}`);
 console.log('  PASS  Zero root-absolute asset/module paths across dist/');
 
-// 5. Single-source-of-truth version synchronization
+// 6. Content-hashed version synchronization
 assert.ok(
   typeof manifest.version === 'string' && /^v\d+/.test(manifest.version),
-  `manifest.webmanifest must define a version like "v15", got: ${manifest.version}`
+  `manifest.webmanifest must define a version like "v18", got: ${manifest.version}`
 );
 const swVerMatch = swSource.match(/const\s+DEFAULT_SW_VERSION\s*=\s*['"]([^'"]+)['"]/);
 assert.ok(swVerMatch, 'dist/sw.js must define DEFAULT_SW_VERSION');
-assert.equal(
-  swVerMatch[1],
-  manifest.version,
+assert.ok(
+  swVerMatch[1] === manifest.version || swVerMatch[1].startsWith(`${manifest.version}-`),
   `dist/sw.js DEFAULT_SW_VERSION "${swVerMatch[1]}" must match manifest.webmanifest version "${manifest.version}"`
 );
 assert.ok(
-  swSource.includes("searchParams.get('v')") && swSource.includes('CACHE_NAME'),
-  'dist/sw.js must derive CACHE_NAME from URL searchParams.get(\'v\')'
+  swSource.includes('key.startsWith(CACHE_PREFIX)') && swSource.includes('CACHE_NAME'),
+  'dist/sw.js must scope cache cleanup to explore2d-* prefix'
 );
-console.log(`  PASS  Version "${manifest.version}" synced across public/manifest.webmanifest, dist/manifest.webmanifest, and dist/sw.js`);
+console.log(`  PASS  Version "${swVerMatch[1]}" synced with manifest "${manifest.version}"`);
 
 console.log('\nGitHub Pages & PWA verification passed!');

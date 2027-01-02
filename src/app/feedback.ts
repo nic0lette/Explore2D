@@ -1,13 +1,18 @@
 /**
  * Maps simulation GameEvent streams to audio SFX, particles, floating callouts,
- * transient toasts, autosaves, and HUD/victory triggers.
+ * transient toasts, dirty-flag autosaves, and HUD/victory triggers.
+ * Pure presentation layer: does NOT mutate GameState.
  */
 
+import type { AudioSystem } from '../audio/audioTypes.ts';
 import { OW_TILE, RESOURCE, RESOURCE_META, TIER_INFO, WEATHER_TYPES } from '../core/constants.ts';
-import { RECIPE_BY_ID } from '../core/recipes.ts';
+import { getActivePlayerPos } from '../core/gameState.ts';
 import { ISLAND_DEFS } from '../core/islands.ts';
-import { formatNumber, t, tKey, type MessageKey } from '../i18n/core.ts';
-import type { AudioSystem, GameEvent, GameState, ParticleSystem, ResourceId } from '../core/types.ts';
+import { RECIPE_BY_ID } from '../core/recipes.ts';
+import type { GameEvent, GameState, ResourceId } from '../core/types.ts';
+import { formatCaveName, formatNumber, type MessageKey, t, tKey } from '../i18n/core.ts';
+import type { ParticleSystem } from '../render/renderTypes.ts';
+import type { SavePriority } from './saveManager.ts';
 
 export interface VictoryData {
   day: number;
@@ -21,7 +26,7 @@ export interface FeedbackContext {
   audio: AudioSystem;
   particles: ParticleSystem;
   showToast: (msg: string, duration?: number) => void;
-  saveGame: () => void;
+  markSaveDirty: (priority?: SavePriority) => void;
   onAutoInteract: () => void;
   onHudSync: () => void;
   onVictory: (data: VictoryData) => void;
@@ -47,7 +52,7 @@ const WEATHER_TOAST_KEYS: Partial<Record<string, MessageKey>> = {
 };
 
 export function handleGameEvents(events: readonly GameEvent[], ctx: FeedbackContext): void {
-  const { state, audio, particles, showToast, saveGame } = ctx;
+  const { state, audio, particles, showToast, markSaveDirty } = ctx;
 
   for (const ev of events) {
     audio.play(
@@ -79,7 +84,7 @@ export function handleGameEvents(events: readonly GameEvent[], ctx: FeedbackCont
         t('callout.gather', { amount: formatNumber(ev.amount), resource: resourceLabel(ev.resource), tag }),
         '#fff6da'
       );
-      saveGame();
+      markSaveDirty('normal');
     } else if (ev.type === 'forage_bonus') {
       particles.emit(ev.x, ev.y, { count: 10, color: '#ffdf6b', speed: 92, life: 0.5, ring: true, size: 12 });
     } else if (ev.type === 'dash') {
@@ -93,65 +98,123 @@ export function handleGameEvents(events: readonly GameEvent[], ctx: FeedbackCont
         streak: true
       });
     } else if (ev.type === 'brook_hop') {
-      particles.emit(ev.x, ev.y, { count: 12, color: '#9ee6ff', speed: 80, life: 0.45, ring: true, size: 14 });
+      particles.emit(ev.x, ev.y, {
+        count: 12,
+        color: '#9ee6ff',
+        speed: 80,
+        life: 0.45,
+        ring: true,
+        size: 14
+      });
       particles.addCallout(ev.x, ev.y - 14, t('callout.hop'), '#ccf4ff');
     } else if (ev.type === 'wind_chime') {
-      particles.emit(ev.x, ev.y, { count: 10, color: '#78f5e1', speed: 75, life: 0.45, ring: true, size: 16 });
+      particles.emit(ev.x, ev.y, {
+        count: 10,
+        color: '#78f5e1',
+        speed: 75,
+        life: 0.45,
+        ring: true,
+        size: 16
+      });
       particles.addCallout(ev.x, ev.y - 16, t('callout.tailwind'), '#a8fff2');
     } else if (ev.type === 'wisp_catch') {
-      particles.emit(ev.x, ev.y, { count: 14, color: ev.kind === 'guide' ? '#72f7e4' : '#ffdb73', speed: 95, life: 0.55 });
+      particles.emit(ev.x, ev.y, {
+        count: 14,
+        color: ev.kind === 'guide' ? '#72f7e4' : '#ffdb73',
+        speed: 95,
+        life: 0.55
+      });
       particles.addCallout(
         ev.x,
         ev.y - 14,
         t('callout.wispCatch', { amount: formatNumber(ev.amount), resource: resourceLabel(ev.resource) }),
         '#fff3b8'
       );
-      saveGame();
+      markSaveDirty('normal');
     } else if (ev.type === 'shrine_stone') {
       particles.emit(ev.x, ev.y, { count: 12, color: '#cfa8ff', speed: 88, life: 0.5, ring: true, size: 14 });
-      particles.addCallout(ev.x, ev.y - 14, t('callout.shrineStone', { index: ev.stoneIndex }), '#e6d1ff');
+      particles.addCallout(
+        ev.x,
+        ev.y - 14,
+        t('callout.shrineStone', { index: formatNumber(ev.stoneIndex) }),
+        '#e6d1ff'
+      );
     } else if (ev.type === 'shrine_complete') {
       particles.emit(ev.x, ev.y, { count: 24, color: '#ffe07a', speed: 120, life: 0.8 });
       showToast(t('toast.shrineComplete'), 3.0);
-      saveGame();
+      markSaveDirty('immediate');
     } else if (ev.type === 'starfall_pickup') {
       particles.emit(ev.x, ev.y, { count: 18, color: '#fff39e', speed: 110, life: 0.65, streak: true });
-      particles.addCallout(ev.x, ev.y - 14, t('callout.starfall', { quartz: resourceLabel(RESOURCE.CRYSTAL) }), '#fff5b8');
-      saveGame();
+      particles.addCallout(
+        ev.x,
+        ev.y - 14,
+        t('callout.starfall', { quartz: resourceLabel(RESOURCE.CRYSTAL) }),
+        '#fff5b8'
+      );
+      markSaveDirty('normal');
     } else if (ev.type === 'hearth_upgrade') {
       particles.emit(ev.x, ev.y, { count: 26, color: '#ffd65c', speed: 125, life: 0.85 });
-      showToast(t('toast.hearthUpgrade', { level: ev.level, name: tKey(ev.nameKey) }), 3.2);
-      saveGame();
+      showToast(t('toast.hearthUpgrade', { level: formatNumber(ev.level), name: tKey(ev.nameKey) }), 3.2);
+      markSaveDirty('immediate');
     } else if (ev.type === 'weather_change') {
       const key = WEATHER_TOAST_KEYS[ev.weather];
       if (key) showToast(t(key), 2.8);
     } else if (ev.type === 'lantern_pulse') {
-      particles.emit(ev.x, ev.y, { count: 10, color: state.gear.lantern ? '#78f5e1' : '#ffe285', speed: 95, life: 0.35, streak: true });
+      particles.emit(ev.x, ev.y, {
+        count: 10,
+        color: state.gear.lantern ? '#78f5e1' : '#ffe285',
+        speed: 95,
+        life: 0.35,
+        streak: true
+      });
     } else if (ev.type === 'hoop') {
-      particles.emit(ev.x, ev.y, { count: 14, color: '#ffd966', speed: 105, life: 0.5, ring: true, size: 16 });
+      particles.emit(ev.x, ev.y, {
+        count: 14,
+        color: '#ffd966',
+        speed: 105,
+        life: 0.5,
+        ring: true,
+        size: 16
+      });
       particles.addCallout(ev.x, ev.y - 12, t('callout.hoop', { combo: formatNumber(ev.combo) }), '#fff0a3');
     } else if (ev.type === 'bud_bloom') {
       particles.emit(ev.x, ev.y, { count: 16, color: '#78f5e1', speed: 105, life: 0.6 });
       particles.addCallout(ev.x, ev.y - 12, t('callout.budBloom'), '#a8fff2');
     } else if (ev.type === 'star_cache') {
       particles.emit(ev.x, ev.y, { count: 20, color: '#ffd966', speed: 120, life: 0.7 });
-      const label = ev.harmony
+      const baseLabel = ev.harmony
         ? t('callout.harmonyBell', { quartz: resourceLabel(RESOURCE.CRYSTAL) })
         : t('callout.starCache', { amount: formatNumber(ev.amount), resource: resourceLabel(ev.resource) });
+      const label =
+        ev.bonusResource && !ev.harmony
+          ? `${baseLabel} · +${formatNumber(1)} ${resourceLabel(ev.bonusResource)}`
+          : baseLabel;
       particles.addCallout(ev.x, ev.y - 14, label, '#fff0a3');
-      saveGame();
+      markSaveDirty('normal');
     } else if (ev.type === 'surge_start') {
-      particles.emit(ev.x, ev.y, { count: 18, color: '#ffd65c', speed: 115, life: 0.6, ring: true, size: 18 });
+      particles.emit(ev.x, ev.y, {
+        count: 18,
+        color: '#ffd65c',
+        speed: 115,
+        life: 0.6,
+        ring: true,
+        size: 18
+      });
       showToast(t('toast.surgeStart'), 2.2);
     } else if (ev.type === 'pickup_satchel') {
       particles.emit(ev.x, ev.y, { count: 12, color: '#ffe8a3', speed: 70, life: 0.48 });
-      saveGame();
+      markSaveDirty('normal');
     } else if (ev.type === 'pickup') {
       const col = RESOURCE_META[ev.resource]?.color || '#ffe8a3';
       particles.emit(ev.x, ev.y, { count: 9, color: col, speed: 62, life: 0.42 });
       const key = ev.bonus ? 'callout.pickupBonus' : 'callout.pickup';
-      particles.addCallout(ev.x, ev.y - 8, t(key, { amount: formatNumber(ev.amount), resource: resourceLabel(ev.resource) }), col);
-      saveGame();
+      particles.addCallout(
+        ev.x,
+        ev.y - 8,
+        t(key, { amount: formatNumber(ev.amount), resource: resourceLabel(ev.resource) }),
+        col
+      );
+      markSaveDirty('normal');
     } else if (ev.type === 'chime') {
       const col = RESOURCE_META[ev.resource]?.color || '#ffe8a3';
       particles.emit(ev.x, ev.y, { count: 12, color: col, speed: 75, life: 0.5, ring: true, size: 12 });
@@ -161,9 +224,16 @@ export function handleGameEvents(events: readonly GameEvent[], ctx: FeedbackCont
         t('callout.pickup', { amount: formatNumber(ev.amount), resource: resourceLabel(ev.resource) }),
         col
       );
-      saveGame();
+      markSaveDirty('normal');
     } else if (ev.type === 'spore_bounce') {
-      particles.emit(ev.x, ev.y, { count: 10, color: ev.wisp ? '#88f5ff' : '#ffae94', speed: 80, life: 0.45, ring: true, size: 14 });
+      particles.emit(ev.x, ev.y, {
+        count: 10,
+        color: ev.wisp ? '#88f5ff' : '#ffae94',
+        speed: 80,
+        life: 0.45,
+        ring: true,
+        size: 14
+      });
     } else if (ev.type === 'switch') {
       particles.emit(ev.x, ev.y, { count: 16, color: '#69f2df', speed: 100, life: 0.55 });
       showToast(t('toast.rootCurtainOpen'));
@@ -181,9 +251,8 @@ export function handleGameEvents(events: readonly GameEvent[], ctx: FeedbackCont
         ev.masteryBonus ? t('toast.relicWithBonus', { base, quartz: resourceLabel(RESOURCE.CRYSTAL) }) : base,
         3.2
       );
-      saveGame();
-      if (ev.reward === RESOURCE.SUNSTONE && !state.victoryShown) {
-        state.victoryShown = true;
+      markSaveDirty('immediate');
+      if (ev.reward === RESOURCE.SUNSTONE && !ev.isMasteryRun) {
         ctx.onVictory({
           day: state.day,
           vaults: state.clearedDungeons.size,
@@ -192,50 +261,67 @@ export function handleGameEvents(events: readonly GameEvent[], ctx: FeedbackCont
         });
       }
     } else if (ev.type === 'gear_crafted') {
+      const pos = getActivePlayerPos(state);
       showToast(t('toast.gearCrafted', { name: tKey(ev.nameKey) }), 2.6);
-      particles.emit(state.player.x, state.player.y, { count: 20, color: '#78f5e1', speed: 95, life: 0.6 });
-      saveGame();
+      particles.emit(pos.x, pos.y, { count: 20, color: '#78f5e1', speed: 95, life: 0.6 });
+      markSaveDirty('immediate');
     } else if (ev.type === 'structure_placed') {
       const recipe = RECIPE_BY_ID[ev.structureType];
       const builtLabel = recipe ? tKey(recipe.nameKey) : ev.structureType.replace('_', ' ');
       showToast(t('toast.structurePlaced', { name: builtLabel }), 2.0);
-      particles.emit((ev.tx + 0.5) * OW_TILE, (ev.ty + 0.5) * OW_TILE, { count: 14, color: '#ffd27a', speed: 72, life: 0.5 });
-      saveGame();
+      particles.emit((ev.tx + 0.5) * OW_TILE, (ev.ty + 0.5) * OW_TILE, {
+        count: 14,
+        color: '#ffd27a',
+        speed: 72,
+        life: 0.5
+      });
+      markSaveDirty('immediate');
     } else if (ev.type === 'rescue') {
       showToast(t('toast.rescue'), 3.2);
       particles.clear();
-      saveGame();
+      markSaveDirty('immediate');
     } else if (ev.type === 'warp_home') {
       particles.emit(ev.x, ev.y, { count: 16, color: '#78f5e1', speed: 80, life: 0.5 });
-      saveGame();
+      markSaveDirty('normal');
     } else if (ev.type === 'enter_dungeon') {
       particles.clear();
-      const tierName = tKey(TIER_INFO[ev.entrance.tier].nameKey);
+      const tierName = formatCaveName(
+        ev.entrance.nameKey || TIER_INFO[ev.entrance.tier].nameKey,
+        ev.entrance.nameParams
+      );
       showToast(ev.isMasteryRun ? t('toast.enterMastery', { name: tierName }) : tierName, 2.2);
-      saveGame();
+      markSaveDirty('immediate');
       ctx.onHudSync();
     } else if (ev.type === 'exit_dungeon') {
       particles.clear();
-      saveGame();
+      markSaveDirty('immediate');
       ctx.onHudSync();
     } else if (ev.type === 'consume' || ev.type === 'eat') {
-      particles.emit(state.player.x, state.player.y, { count: 10, color: '#ff9fa6', speed: 48, life: 0.5 });
+      const pos = getActivePlayerPos(state);
+      particles.emit(pos.x, pos.y, { count: 10, color: '#ff9fa6', speed: 48, life: 0.5 });
       const msg =
         ev.type === 'consume' && ev.recipeId === 'sunbeam_brew'
           ? t('callout.sunbeamBrew')
           : ev.type === 'consume'
             ? t('callout.warmTreat')
             : t('callout.eatBerry');
-      particles.addCallout(state.player.x, state.player.y - 16, msg, '#ffd6a1');
-      saveGame();
+      particles.addCallout(pos.x, pos.y - 16, msg, '#ffd6a1');
+      markSaveDirty('normal');
     } else if (ev.type === 'portal_repaired') {
-      particles.emit(ev.x, ev.y, { count: 28, color: '#5ef2db', speed: 130, life: 0.9, ring: true, size: 18 });
+      particles.emit(ev.x, ev.y, {
+        count: 28,
+        color: '#5ef2db',
+        speed: 130,
+        life: 0.9,
+        ring: true,
+        size: 18
+      });
       particles.emit(ev.x, ev.y, { count: 20, color: '#ffe07a', speed: 110, life: 0.75 });
       const targetDef = ISLAND_DEFS[ev.targetIslandId];
       const targetName = targetDef ? tKey(targetDef.nameKey) : ev.targetIslandId;
       showToast(t('toast.portalRepaired', { island: targetName }), 3.4);
       ctx.onHudSync();
-      saveGame();
+      markSaveDirty('immediate');
     } else if (ev.type === 'portal_need_resources') {
       const needStr = Object.entries(ev.missing || {})
         .map(([res, amt]) =>
@@ -245,7 +331,10 @@ export function handleGameEvents(events: readonly GameEvent[], ctx: FeedbackCont
           })
         )
         .join(', ');
-      showToast(needStr ? t('toast.portalNeedResources', { items: needStr }) : t('toast.portalNeedMore'), 2.8);
+      showToast(
+        needStr ? t('toast.portalNeedResources', { items: needStr }) : t('toast.portalNeedMore'),
+        2.8
+      );
     } else if (ev.type === 'island_travel') {
       particles.clear();
       const targetDef = ISLAND_DEFS[ev.islandId];
@@ -253,10 +342,10 @@ export function handleGameEvents(events: readonly GameEvent[], ctx: FeedbackCont
       const climateLabel = targetDef ? tKey(targetDef.climateKey) : ev.climate;
       showToast(t('toast.islandTravel', { island: islandName, climate: climateLabel }), 2.8);
       ctx.onHudSync();
-      saveGame();
+      markSaveDirty('immediate');
     } else if (ev.type === 'new_day') {
       showToast(t('toast.newDay', { day: formatNumber(ev.day) }), 2.0);
-      saveGame();
+      markSaveDirty('normal');
     } else if (ev.type === 'open_dialogue') {
       ctx.onOpenDialogue(ev);
     } else if (ev.type === 'journal_unlock') {
@@ -265,7 +354,7 @@ export function handleGameEvents(events: readonly GameEvent[], ctx: FeedbackCont
       }
       showToast(t('toast.journalUnlocked', { title: tKey(ev.titleKey) }), 2.8);
       ctx.onHudSync();
-      saveGame();
+      markSaveDirty('normal');
     } else if (ev.type === 'quest_update') {
       showToast(
         t(ev.status === 'completed' ? 'toast.questCompleted' : 'toast.questStarted', {
@@ -274,7 +363,7 @@ export function handleGameEvents(events: readonly GameEvent[], ctx: FeedbackCont
         3.0
       );
       ctx.onHudSync();
-      saveGame();
+      markSaveDirty('normal');
     }
   }
 }

@@ -2,18 +2,31 @@
  * Crisp minimap and expandable full world map renderer.
  */
 
-import { WORLD_SIZE, OW_TILE, STRUCTURE, TIER_INFO } from '../core/constants.ts';
+import { OW_TILE, STRUCTURE, TIER_INFO, WORLD_SIZE } from '../core/constants.ts';
+import { isLorePoiRead } from '../core/storyEngine.ts';
+import type { BiomeId, GameState, WorldState } from '../core/types.ts';
 import { tileIndex } from '../core/worldGen.ts';
 import { BIOME_DEFS } from '../data/biomes.ts';
-import type { BiomeId, GameState, WorldState } from '../core/types.ts';
 
-type Rgb = readonly [number, number, number];
+export type Rgb = readonly [number, number, number];
 const FOG_RGB: Rgb = [27, 36, 44];
 const BRIDGE_RGB: Rgb = [181, 132, 80];
+const BRIDGE_CSS = `rgb(${BRIDGE_RGB[0]}, ${BRIDGE_RGB[1]}, ${BRIDGE_RGB[2]})`;
 
-function hexToRgb(hex: string): Rgb {
-  const n = parseInt(hex.slice(1), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+export function hexToRgb(hex: string): Rgb {
+  if (typeof hex !== 'string') return FOG_RGB;
+  const trimmed = hex.trim();
+  if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
+    const r = parseInt(trimmed[1] + trimmed[1], 16);
+    const g = parseInt(trimmed[2] + trimmed[2], 16);
+    const b = parseInt(trimmed[3] + trimmed[3], 16);
+    return [r, g, b];
+  }
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) {
+    const n = parseInt(trimmed.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  return FOG_RGB;
 }
 
 const MAP_RGB: Record<number, Rgb> = {};
@@ -37,6 +50,31 @@ function setPixel(data: Uint8ClampedArray, mapDim: number, px: number, py: numbe
   data[o + 1] = rgb[1];
   data[o + 2] = rgb[2];
   data[o + 3] = 255;
+}
+
+function sampleTileRgb(world: WorldState, size: number, tx: number, ty: number): Rgb {
+  const idx = tileIndex(tx, ty, size);
+  if (!world.discovered[idx]) return FOG_RGB;
+  if (world.bridgeTiles.has(idx)) return BRIDGE_RGB;
+  return MAP_RGB[world.tiles[idx]] || FOG_RGB;
+}
+
+function sampleCellRgb(world: WorldState, size: number, mapDim: number, px: number, py: number): Rgb {
+  if (mapDim === size) return sampleTileRgb(world, size, px, py);
+  const x0 = Math.floor((px * size) / mapDim);
+  const y0 = Math.floor((py * size) / mapDim);
+  const x1 = Math.min(size - 1, Math.max(x0, Math.floor(((px + 1) * size) / mapDim) - 1));
+  const y1 = Math.min(size - 1, Math.max(y0, Math.floor(((py + 1) * size) / mapDim) - 1));
+  // Prioritize bridges and discovered terrain when downsampling >256 maps
+  for (let ty = y0; ty <= y1; ty++) {
+    for (let tx = x0; tx <= x1; tx++) {
+      const idx = tileIndex(tx, ty, size);
+      if (world.discovered[idx] && world.bridgeTiles.has(idx)) return BRIDGE_RGB;
+    }
+  }
+  const cx = (x0 + x1) >> 1;
+  const cy = (y0 + y1) >> 1;
+  return sampleTileRgb(world, size, cx, cy);
 }
 
 function getOrUpdateTerrainCache(world: WorldState, size: number): TerrainMapCache | null {
@@ -63,16 +101,8 @@ function getOrUpdateTerrainCache(world: WorldState, size: number): TerrainMapCac
 
   if (needsFull) {
     for (let py = 0; py < mapDim; py++) {
-      const ty = mapDim === size ? py : Math.floor((py * size) / mapDim);
       for (let px = 0; px < mapDim; px++) {
-        const tx = mapDim === size ? px : Math.floor((px * size) / mapDim);
-        const idx = tileIndex(tx, ty, size);
-        const rgb = !world.discovered[idx]
-          ? FOG_RGB
-          : world.bridgeTiles.has(idx)
-            ? BRIDGE_RGB
-            : (MAP_RGB[world.tiles[idx]] || FOG_RGB);
-        setPixel(data, mapDim, px, py, rgb);
+        setPixel(data, mapDim, px, py, sampleCellRgb(world, size, mapDim, px, py));
       }
     }
     cache.ctx.putImageData(cache.imgData, 0, 0);
@@ -91,12 +121,7 @@ function getOrUpdateTerrainCache(world: WorldState, size: number): TerrainMapCac
       const tx = idx - ty * size;
       const px = mapDim === size ? tx : Math.floor((tx * mapDim) / size);
       const py = mapDim === size ? ty : Math.floor((ty * mapDim) / size);
-      const rgb = !world.discovered[idx]
-        ? FOG_RGB
-        : world.bridgeTiles.has(idx)
-          ? BRIDGE_RGB
-          : (MAP_RGB[world.tiles[idx]] || FOG_RGB);
-      setPixel(data, mapDim, px, py, rgb);
+      setPixel(data, mapDim, px, py, sampleCellRgb(world, size, mapDim, px, py));
       if (px < minPx) minPx = px;
       if (py < minPy) minPy = py;
       if (px > maxPx) maxPx = px;
@@ -124,24 +149,27 @@ export function renderWorldMap(
   const cache = getOrUpdateTerrainCache(world, size);
   if (cache) {
     const prevSmooth = ctx.imageSmoothingEnabled;
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = size > sizePx;
     ctx.drawImage(cache.canvas, 0, 0, sizePx, sizePx);
     ctx.imageSmoothingEnabled = prevSmooth ?? true;
   } else {
-    ctx.fillStyle = '#1b242c';
+    ctx.fillStyle = `rgb(${FOG_RGB[0]}, ${FOG_RGB[1]}, ${FOG_RGB[2]})`;
     ctx.fillRect(0, 0, sizePx, sizePx);
     for (let ty = 0; ty < size; ty++) {
       for (let tx = 0; tx < size; tx++) {
         const idx = tileIndex(tx, ty, size);
         if (!world.discovered[idx]) continue;
-        ctx.fillStyle = world.bridgeTiles.has(idx) ? '#b58450' : BIOME_DEFS[world.tiles[idx] as BiomeId].mapColor;
+        ctx.fillStyle = world.bridgeTiles.has(idx)
+          ? BRIDGE_CSS
+          : BIOME_DEFS[world.tiles[idx] as BiomeId].mapColor;
         ctx.fillRect(tx * scale, ty * scale, scale + 0.35, scale + 0.35);
       }
     }
   }
 
   for (const st of world.structures) {
-    ctx.fillStyle = st.type === STRUCTURE.WAYSTONE ? '#ffd36b' : st.type === STRUCTURE.WIND_CHIME ? '#68f0df' : '#ff8c3a';
+    ctx.fillStyle =
+      st.type === STRUCTURE.WAYSTONE ? '#ffd36b' : st.type === STRUCTURE.WIND_CHIME ? '#68f0df' : '#ff8c3a';
     ctx.beginPath();
     ctx.arc((st.tx + 0.5) * scale, (st.ty + 0.5) * scale, Math.max(2.3, scale * 1.1), 0, Math.PI * 2);
     ctx.fill();
@@ -225,9 +253,9 @@ export function renderWorldMap(
       if (!disc && !showAllEntrances) continue;
       const lx = (poi.tx + 0.5) * scale;
       const ly = (poi.ty + 0.5) * scale;
-      const discoveredEntry = Boolean(state.story?.discoveredEntries?.includes(poi.entryId));
+      const isRead = isLorePoiRead(state, poi);
       ctx.globalAlpha = disc ? 1 : 0.5;
-      ctx.fillStyle = discoveredEntry ? '#9c8db8' : '#d2a8ff';
+      ctx.fillStyle = isRead ? '#9c8db8' : '#d2a8ff';
       ctx.beginPath();
       ctx.arc(lx, ly, Math.max(2.3, scale * 1.15), 0, Math.PI * 2);
       ctx.fill();
@@ -241,6 +269,7 @@ export function renderWorldMap(
       if (!disc && !showAllEntrances) continue;
       const nx = (npc.tx + 0.5) * scale;
       const ny = (npc.ty + 0.5) * scale;
+      ctx.globalAlpha = disc ? 1 : 0.55;
       ctx.fillStyle = '#fff3d6';
       ctx.beginPath();
       ctx.arc(nx, ny, Math.max(2.8, scale * 1.3), 0, Math.PI * 2);
@@ -248,6 +277,7 @@ export function renderWorldMap(
       ctx.strokeStyle = '#49d4c2';
       ctx.lineWidth = 1.2;
       ctx.stroke();
+      ctx.globalAlpha = 1;
     }
   }
 

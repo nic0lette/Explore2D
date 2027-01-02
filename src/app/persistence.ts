@@ -1,11 +1,12 @@
 /**
  * Multi-slot local storage persistence under a prototype-namespaced key prefix
- * so production can launch later with a clean v1 save namespace.
+ * with safe URI parsing, history.replaceState, discriminated write results, and
+ * corrupt-vs-empty slot differentiation.
  */
 
 import { deserializeState, serializeState } from '../core/gameState.ts';
 import { ISLAND_DEFS } from '../core/islands.ts';
-import { SAVE_SLOTS, parseSavePayload, sanitizeStoryState } from '../core/saveSchema.ts';
+import { parseSavePayload, SAVE_SLOTS, sanitizeStoryState } from '../core/saveSchema.ts';
 import type { GameMode, GameState, IslandId, SaveSlotId, TouchConfig } from '../core/types.ts';
 import { DEFAULT_TOUCH_CONFIG, normalizeTouchConfig } from '../input/inputManager.ts';
 
@@ -34,19 +35,37 @@ export interface SavedSlotMeta {
 export interface SaveSlotEntry {
   slotId: SaveSlotId;
   meta: SavedSlotMeta | null;
+  corrupt?: boolean;
 }
+
+export type SaveWriteResult =
+  { ok: true; savedAt: number } | { ok: false; error: 'quota' | 'security' | 'unknown' };
 
 function isSlotId(val: unknown): val is SaveSlotId {
   return typeof val === 'string' && SAVE_SLOTS.includes(val as SaveSlotId);
 }
 
 export function getHashSeed(): string | null {
+  if (typeof window === 'undefined') return null;
   const m = window.location.hash.match(/seed=([^&]+)/);
-  return m ? decodeURIComponent(m[1]).slice(0, 28) : null;
+  if (!m?.[1]) return null;
+  try {
+    return decodeURIComponent(m[1]).slice(0, 28);
+  } catch {
+    return null;
+  }
 }
 
 export function setHashSeed(seed: string): void {
-  window.location.hash = `seed=${encodeURIComponent(seed)}`;
+  if (typeof window === 'undefined') return;
+  const nextHash = `#seed=${encodeURIComponent(seed)}`;
+  try {
+    if (typeof history !== 'undefined' && typeof history.replaceState === 'function') {
+      history.replaceState(null, '', nextHash);
+      return;
+    }
+  } catch {}
+  window.location.hash = nextHash;
 }
 
 export function getShareUrl(seed: string): string {
@@ -67,6 +86,17 @@ export function setActiveSlotId(slotId: SaveSlotId): void {
   } catch {}
 }
 
+export function readSlotSavedAt(slotId: SaveSlotId): number {
+  try {
+    const raw = localStorage.getItem(SLOT_STORAGE_KEYS[slotId]);
+    if (!raw) return 0;
+    const data = JSON.parse(raw) as { savedAt?: unknown };
+    return typeof data?.savedAt === 'number' && Number.isFinite(data.savedAt) ? data.savedAt : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export function readSlotMeta(slotId: SaveSlotId): SavedSlotMeta | null {
   try {
     const raw = localStorage.getItem(SLOT_STORAGE_KEYS[slotId]);
@@ -75,7 +105,7 @@ export function readSlotMeta(slotId: SaveSlotId): SavedSlotMeta | null {
     if (!data || typeof data.seed !== 'string' || !data.seed) return null;
     const rawIsland = data.currentIslandId;
     const islandId: IslandId =
-      typeof rawIsland === 'string' && rawIsland in ISLAND_DEFS
+      typeof rawIsland === 'string' && Object.hasOwn(ISLAND_DEFS, rawIsland)
         ? (rawIsland as IslandId)
         : 'hearth_isle';
     const story = sanitizeStoryState(data.story);
@@ -95,10 +125,21 @@ export function readSlotMeta(slotId: SaveSlotId): SavedSlotMeta | null {
   }
 }
 
+export function isSlotCorrupt(slotId: SaveSlotId): boolean {
+  try {
+    const raw = localStorage.getItem(SLOT_STORAGE_KEYS[slotId]);
+    if (!raw) return false;
+    return readSlotMeta(slotId) === null;
+  } catch {
+    return false;
+  }
+}
+
 export function listSaveSlots(): SaveSlotEntry[] {
   return SAVE_SLOTS.map((slotId) => ({
     slotId,
-    meta: readSlotMeta(slotId)
+    meta: readSlotMeta(slotId),
+    corrupt: isSlotCorrupt(slotId)
   }));
 }
 
@@ -110,28 +151,30 @@ export function loadSaveSlot(slotId: SaveSlotId): GameState | null {
   }
 }
 
-export function saveGameToSlot(slotId: SaveSlotId, state: GameState): void {
+export function saveGameToSlot(slotId: SaveSlotId, state: GameState): SaveWriteResult {
   try {
-    localStorage.setItem(SLOT_STORAGE_KEYS[slotId], serializeState(state));
-  } catch {}
+    const payload = serializeState(state);
+    localStorage.setItem(SLOT_STORAGE_KEYS[slotId], payload);
+    const parsed = JSON.parse(payload) as { savedAt?: unknown };
+    const savedAt = typeof parsed?.savedAt === 'number' ? parsed.savedAt : Date.now();
+    return { ok: true, savedAt };
+  } catch (err) {
+    const name =
+      err && typeof err === 'object' && 'name' in err ? String((err as { name: unknown }).name) : '';
+    if (name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED') {
+      return { ok: false, error: 'quota' };
+    }
+    if (name === 'SecurityError') {
+      return { ok: false, error: 'security' };
+    }
+    return { ok: false, error: 'unknown' };
+  }
 }
 
 export function deleteSaveSlot(slotId: SaveSlotId): void {
   try {
     localStorage.removeItem(SLOT_STORAGE_KEYS[slotId]);
   } catch {}
-}
-
-export function readSavedMeta(): SavedSlotMeta | null {
-  return readSlotMeta(getActiveSlotId());
-}
-
-export function loadSavedGame(): GameState | null {
-  return loadSaveSlot(getActiveSlotId());
-}
-
-export function saveGameState(state: GameState): void {
-  saveGameToSlot(getActiveSlotId(), state);
 }
 
 export function loadTouchConfig(): TouchConfig {

@@ -1,99 +1,69 @@
 <script lang="ts">
-  import { fade, fly } from 'svelte/transition';
   import type { GameController } from '../app/gameController.ts';
   import { i18n } from '../i18n/store.svelte.ts';
+  import ModalShell from './ModalShell.svelte';
 
   interface Props {
     controller: GameController;
   }
 
   let { controller }: Props = $props();
-  const data = $derived(controller.ui.dialogueData);
-
-  function handleBackdropClick(e: MouseEvent): void {
-    if (e.target === e.currentTarget && data && data.choices.length === 0) {
-      controller.advanceDialogue();
-    }
-  }
+  const data = $derived(controller.ui.dialogueData!);
 </script>
 
-{#if data}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_element_interactions -->
-  <div
-    id="dialogue-modal"
-    class="modal-backdrop dialogue-backdrop"
-    role="dialog"
-    aria-modal="true"
-    aria-label={data.speaker}
-    tabindex="-1"
-    onclick={handleBackdropClick}
-    transition:fade={{ duration: 140 }}
+<div id="dialogue-modal" style:--speaker-accent={data.accent}>
+  <ModalShell
+    align="bottom"
+    ariaLabelledby="dialogue-speaker"
+    panelClass="dialogue-panel"
+    closeOnBackdrop={data.choices.length === 0}
+    onClose={() => controller.closeDialogue()}
   >
-    <div class="sheet-panel dialogue-panel" style:--speaker-accent={data.accent} transition:fly={{ y: 26, duration: 170 }}>
-      <div class="dialogue-header">
-        <div class="speaker-meta">
-          <span class="speaker-dot" aria-hidden="true"></span>
-          <div class="speaker-names">
-            <h2 id="dialogue-speaker">{data.speaker}</h2>
-            {#if data.speakerTitle}
-              <span class="speaker-title">{data.speakerTitle}</span>
-            {/if}
-          </div>
+    {#snippet header()}
+      <div class="speaker-meta">
+        <span class="speaker-dot" aria-hidden="true"></span>
+        <div class="speaker-names">
+          <h2 id="dialogue-speaker">{data.speaker}</h2>
+          {#if data.speakerTitle}
+            <span class="speaker-title">{data.speakerTitle}</span>
+          {/if}
         </div>
-        <button
-          id="btn-close-dialogue"
-          class="icon-btn small"
-          type="button"
-          aria-label={i18n.t('common.close')}
-          onclick={() => controller.closeDialogue()}
-        >×</button>
       </div>
+      <button
+        id="btn-close-dialogue"
+        class="icon-btn small"
+        type="button"
+        aria-label={i18n.t('common.close')}
+        onclick={() => controller.closeDialogue()}
+      >×</button>
+    {/snippet}
 
-      <p id="dialogue-text" class="dialogue-text">{data.text}</p>
+    <p id="dialogue-text" class="dialogue-text">{data.text}</p>
 
-      {#if data.choices.length > 0}
-        <div class="dialogue-choices">
-          {#each data.choices as ch (ch.id)}
-            <button
-              id="btn-choice-{ch.id}"
-              class="dialogue-choice-btn"
-              type="button"
-              onclick={() => controller.chooseDialogueOption(ch.id)}
-            >
-              {ch.label}
-            </button>
-          {/each}
-        </div>
-      {:else}
-        <div class="dialogue-footer">
-          <button id="btn-dialogue-next" class="btn-primary" type="button" onclick={() => controller.advanceDialogue()}>
-            {data.hasNext ? i18n.t('dialogue.continue') : i18n.t('common.close')}
+    {#if data.choices.length > 0}
+      <div class="dialogue-choices scroll-pane">
+        {#each data.choices as ch (ch.id)}
+          <button
+            id="btn-choice-{ch.id}"
+            class="dialogue-choice-btn"
+            type="button"
+            onclick={() => controller.chooseDialogueOption(ch.id)}
+          >
+            {ch.label}
           </button>
-        </div>
-      {/if}
-    </div>
-  </div>
-{/if}
+        {/each}
+      </div>
+    {:else}
+      <div class="dialogue-footer">
+        <button id="btn-dialogue-next" class="btn-primary" type="button" onclick={() => controller.advanceDialogue()}>
+          {data.hasNext ? i18n.t('dialogue.continue') : i18n.t('common.close')}
+        </button>
+      </div>
+    {/if}
+  </ModalShell>
+</div>
 
 <style>
-  .dialogue-backdrop {
-    align-items: flex-end;
-    background: rgba(12, 17, 14, 0.36);
-    backdrop-filter: blur(2px);
-  }
-
-  .dialogue-panel {
-    border-color: color-mix(in srgb, var(--speaker-accent, #f0a83f) 48%, rgba(242, 232, 206, 0.18));
-    gap: 12px;
-  }
-
-  .dialogue-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-  }
-
   .speaker-meta {
     display: flex;
     align-items: center;
@@ -118,7 +88,7 @@
   }
 
   .speaker-names h2 {
-    font-family: "Fraunces", Georgia, ui-serif, serif;
+    font-family: var(--font-serif);
     margin: 0;
     font-size: 19px;
     line-height: 1.15;
@@ -144,16 +114,18 @@
     display: flex;
     flex-direction: column;
     gap: 7px;
+    max-height: 40dvh;
   }
 
   .dialogue-choice-btn {
     width: 100%;
+    min-height: 42px;
     padding: 10px 14px;
     border-radius: 12px;
     border: 1px solid color-mix(in srgb, var(--speaker-accent, #f0a83f) 36%, rgba(242, 232, 206, 0.16));
-    background: rgba(255, 255, 255, 0.06);
+    background: rgba(255, 255, 255, 0.07);
     color: var(--text-main);
-    font-family: "Nunito", sans-serif;
+    font-family: var(--font-sans);
     font-size: 13px;
     font-weight: 800;
     text-align: start;
@@ -163,7 +135,7 @@
 
   .dialogue-choice-btn:active {
     transform: scale(0.98);
-    background: rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.14);
   }
 
   .dialogue-footer {

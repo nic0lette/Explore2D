@@ -1,0 +1,56 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
+  "files": {
+    "includes": [
+      "src/**/*.ts",
+      "src/**/*.js",
+      "src/**/*.json",
+      "src/**/*.css",
+      "tests/**/*.mjs",
+      "tests/**/*.ts",
+      "sim/**/*.mjs",
+      "server.js",
+      "vite.config.ts",
+      "svelte.config.js",
+      "playwright.config.mjs",
+      "tsconfig.json",
+      "package.json",
+      "public/manifest.webmanifest"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 110
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "semicolons": "always",
+      "trailingCommas": "none"
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "style": {
+        "noNonNullAssertion": "off",
+        "useTemplate": "off"
+      },
+      "suspicious": {
+        "noAssignInExpressions": "off",
+        "noEmptyBlockStatements": "off"
+      },
+      "complexity": {
+        "noForEach": "off"
+      }
+    }
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": false
+    }
+  }
+}

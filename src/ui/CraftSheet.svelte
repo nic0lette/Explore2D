@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { fade, fly } from 'svelte/transition';
   import { RESOURCE_META } from '../core/constants.ts';
   import { RECIPES, canAfford } from '../core/recipes.ts';
   import type { GearId, ResourceId } from '../core/types.ts';
   import type { GameController } from '../app/gameController.ts';
   import { i18n } from '../i18n/store.svelte.ts';
+  import ModalShell from './ModalShell.svelte';
 
   interface Props {
     controller: GameController;
@@ -58,40 +58,39 @@
         })
       : []
   );
-
-  function handleBackdropClick(e: MouseEvent): void {
-    if (e.target === e.currentTarget) controller.closeAllModals();
-  }
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_element_interactions -->
-<div
-  id="craft-sheet"
-  class="modal-backdrop"
-  role="dialog"
-  aria-modal="true"
-  aria-label={i18n.t('craft.aria')}
-  tabindex="-1"
-  onclick={handleBackdropClick}
-  transition:fade={{ duration: 150 }}
->
-  <div class="sheet-panel" transition:fly={{ y: 28, duration: 180 }}>
-    <div class="sheet-header">
+<div id="craft-sheet">
+  <ModalShell ariaLabel={i18n.t('craft.aria')} onClose={() => controller.closeAllModals()}>
+    {#snippet header()}
       <h2>{i18n.t('craft.title')}</h2>
-      <button id="btn-close-craft" class="icon-btn small" type="button" aria-label={i18n.t('common.close')} onclick={() => controller.closeAllModals()}>×</button>
-    </div>
+      <button
+        id="btn-close-craft"
+        class="icon-btn small"
+        type="button"
+        aria-label={i18n.t('common.close')}
+        onclick={() => controller.closeAllModals()}
+      >×</button>
+    {/snippet}
 
     <div id="craft-list" class="craft-list">
       {#if data.nextHearth}
         <div class="craft-item hearth-upgrade-card">
           <div class="craft-info">
-            <div class="craft-name">{i18n.t('craft.hearthHeading', { level: data.nextHearth.level, name: i18n.tKey(data.nextHearth.nameKey) })}</div>
-            <div class="craft-desc">{data.hasHearthHere ? i18n.tKey(data.nextHearth.descKey) : i18n.t('craft.returnToHearthSuffix', { desc: i18n.tKey(data.nextHearth.descKey) })}</div>
+            <div class="craft-name">
+              {i18n.t('craft.hearthHeading', {
+                level: i18n.formatNumber(data.nextHearth.level),
+                name: i18n.tKey(data.nextHearth.nameKey)
+              })}
+            </div>
+            <div class="craft-desc">
+              {data.hasHearthHere
+                ? i18n.tKey(data.nextHearth.descKey)
+                : i18n.t('craft.returnToHearthSuffix', { desc: i18n.tKey(data.nextHearth.descKey) })}
+            </div>
             <div class="craft-costs">
               {#each hearthCosts as pill (pill.res)}
-                <span class={['cost-pill', { short: pill.short }]}>
-                  {pill.label}
-                </span>
+                <span class={['cost-pill', { short: pill.short }]}>{pill.label}</span>
               {/each}
             </div>
           </div>
@@ -113,9 +112,7 @@
             <div class="craft-desc">{row.desc}</div>
             <div class="craft-costs">
               {#each row.costs as pill (pill.res)}
-                <span class={['cost-pill', { short: pill.short }]}>
-                  {pill.label}
-                </span>
+                <span class={['cost-pill', { short: pill.short }]}>{pill.label}</span>
               {/each}
             </div>
           </div>
@@ -140,7 +137,7 @@
         </div>
       {/each}
     </div>
-  </div>
+  </ModalShell>
 </div>
 
 <style>
@@ -148,25 +145,7 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    overflow-y: auto;
-    touch-action: pan-y;
-    -webkit-overflow-scrolling: touch;
-    padding-right: 4px;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(246, 239, 224, 0.25) transparent;
-  }
-
-  .craft-list::-webkit-scrollbar {
-    width: 6px;
-  }
-
-  .craft-list::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  .craft-list::-webkit-scrollbar-thumb {
-    background: rgba(246, 239, 224, 0.25);
-    border-radius: 99px;
+    padding-right: 2px;
   }
 
   .craft-item {
@@ -176,17 +155,17 @@
     gap: 10px;
     padding: 10px 12px;
     border-radius: 14px;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
   }
 
   .craft-item.owned {
     border-color: rgba(73, 212, 194, 0.35);
-    background: rgba(73, 212, 194, 0.08);
+    background: rgba(73, 212, 194, 0.09);
   }
 
   .hearth-upgrade-card {
-    border-color: rgba(255, 200, 92, 0.48);
+    border-color: rgba(255, 200, 92, 0.5);
     background: linear-gradient(135deg, rgba(245, 176, 66, 0.16), rgba(94, 242, 219, 0.08));
   }
 
@@ -207,7 +186,7 @@
   .craft-desc {
     font-size: 11px;
     color: var(--text-muted);
-    line-height: 1.3;
+    line-height: 1.35;
   }
 
   .craft-costs {
@@ -222,20 +201,21 @@
     font-weight: 800;
     padding: 2px 7px;
     border-radius: 99px;
-    background: rgba(255, 255, 255, 0.09);
+    background: rgba(255, 255, 255, 0.1);
     color: var(--text-main);
   }
 
   .cost-pill.short {
-    color: #ff9c9c;
-    background: rgba(229, 106, 106, 0.16);
+    color: #ffb0b0;
+    background: rgba(229, 106, 106, 0.2);
   }
 
   .craft-btn {
+    min-height: 38px;
     padding: 8px 13px;
     border-radius: 11px;
     border: none;
-    font-family: "Nunito", sans-serif;
+    font-family: var(--font-sans);
     font-size: 12px;
     font-weight: 800;
     background: var(--amber);

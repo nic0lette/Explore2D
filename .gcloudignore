@@ -1,10 +1,9 @@
 .git/
 .jj/
 .env*
-.next/cache/
-node_modules/.cache/
-.cache/
-.turbo/
+node_modules/
+dist/
+tests/
 sim/
 coverage/
 *.map

@@ -25,6 +25,10 @@ interface EventLike {
   preventDefault: () => void;
   pointerType?: string;
   pointerId?: number;
+  button?: number;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
   clientX?: number;
   clientY?: number;
   touches?: ArrayLike<{ identifier: number; clientX: number; clientY: number }>;
@@ -40,19 +44,30 @@ export interface ElementLike {
   offsetWidth?: number;
   setPointerCapture?: (id: number) => void;
   querySelector?: (sel: string) => ElementLike | null;
-  addEventListener: (type: string, fn: (e: EventLike) => void, options?: AddEventListenerOptions | boolean) => void;
-  removeEventListener: (type: string, fn: (e: EventLike) => void, options?: EventListenerOptions | boolean) => void;
+  addEventListener: (
+    type: string,
+    fn: (e: EventLike) => void,
+    options?: AddEventListenerOptions | boolean
+  ) => void;
+  removeEventListener: (
+    type: string,
+    fn: (e: EventLike) => void,
+    options?: EventListenerOptions | boolean
+  ) => void;
 }
 
 export interface InputManagerOptions {
   stickRingEl?: ElementLike | null;
   touchConfig?: Partial<TouchConfig>;
   getDashState?: () => Partial<DashVisualState> | null | undefined;
+  isGameplayInputActive?: () => boolean;
+  nowFn?: () => number;
 }
 
 export interface InputManager {
   readInput: () => Required<InputSnapshot>;
   clearQueued: () => void;
+  releaseAll: () => void;
   triggerAction: () => void;
   triggerPulse: () => void;
   setCallbacks: (cbs: InputCallbacks) => void;
@@ -80,14 +95,18 @@ function clampNumber(value: unknown, min: number, max: number, fallback: number)
 export function normalizeTouchConfig(raw: Partial<Record<keyof TouchConfig, unknown>> = {}): TouchConfig {
   const src = raw && typeof raw === 'object' ? raw : {};
   return {
-    overdriveEnabled: typeof src.overdriveEnabled === 'boolean'
-      ? src.overdriveEnabled
-      : DEFAULT_TOUCH_CONFIG.overdriveEnabled,
-    overdriveRadius: Math.round(clampNumber(src.overdriveRadius, 58, 130, DEFAULT_TOUCH_CONFIG.overdriveRadius)),
-    bounceEnabled: typeof src.bounceEnabled === 'boolean'
-      ? src.bounceEnabled
-      : DEFAULT_TOUCH_CONFIG.bounceEnabled,
-    bounceWindowMs: Math.round(clampNumber(src.bounceWindowMs, 120, 450, DEFAULT_TOUCH_CONFIG.bounceWindowMs)),
+    overdriveEnabled:
+      typeof src.overdriveEnabled === 'boolean'
+        ? src.overdriveEnabled
+        : DEFAULT_TOUCH_CONFIG.overdriveEnabled,
+    overdriveRadius: Math.round(
+      clampNumber(src.overdriveRadius, 58, 130, DEFAULT_TOUCH_CONFIG.overdriveRadius)
+    ),
+    bounceEnabled:
+      typeof src.bounceEnabled === 'boolean' ? src.bounceEnabled : DEFAULT_TOUCH_CONFIG.bounceEnabled,
+    bounceWindowMs: Math.round(
+      clampNumber(src.bounceWindowMs, 120, 450, DEFAULT_TOUCH_CONFIG.bounceWindowMs)
+    ),
     bounceMaxDist: Math.round(clampNumber(src.bounceMaxDist, 36, 140, DEFAULT_TOUCH_CONFIG.bounceMaxDist))
   };
 }
@@ -105,6 +124,21 @@ export function createInputManager(
   let config = normalizeTouchConfig(options?.touchConfig);
   let dashStateProvider: (() => Partial<DashVisualState> | null | undefined) | null =
     typeof options?.getDashState === 'function' ? options.getDashState : null;
+  const isGameplayInputActive = options?.isGameplayInputActive ?? (() => true);
+  const getNow =
+    options?.nowFn ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
+  const cleanups: Array<() => void> = [];
+  let actionPressTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function listen(
+    target: Pick<ElementLike, 'addEventListener' | 'removeEventListener'>,
+    type: string,
+    fn: (e: EventLike) => void,
+    opts?: AddEventListenerOptions | boolean
+  ): void {
+    target.addEventListener(type, fn, opts);
+    cleanups.push(() => target.removeEventListener(type, fn, opts));
+  }
 
   const keys = new Set<string>();
 
@@ -221,13 +255,23 @@ export function createInputManager(
     }
   }
 
+  function isOverdriveReady(dashState: DashVisualState, now: number): boolean {
+    const overdriveActive =
+      config.overdriveEnabled && config.overdriveRadius > maxRadius && !dashState.blocked;
+    return overdriveActive && dashState.ready && !queuedJumpPress && now - lastGestureDashMs > 180;
+  }
+
   function syncDashVisuals(dashState: DashVisualState = getDashStateSafe()): void {
+    const now = getNow();
     const ringOff = !config.overdriveEnabled || config.overdriveRadius <= maxRadius;
-    const overdriveActive = !ringOff && !dashState.blocked;
-    const overdriveReady = overdriveActive && dashState.ready;
-    const stretch = stickActive && overdriveReady && currentDist > maxRadius
-      ? Math.min(1, Math.max(0, (currentDist - maxRadius) / Math.max(1, config.overdriveRadius - maxRadius)))
-      : 0;
+    const overdriveReady = isOverdriveReady(dashState, now);
+    const stretch =
+      stickActive && overdriveReady && currentDist > maxRadius
+        ? Math.min(
+            1,
+            Math.max(0, (currentDist - maxRadius) / Math.max(1, config.overdriveRadius - maxRadius))
+          )
+        : 0;
 
     toggleClassCached(stickBaseEl, 'inCave', 'in-cave', dashState.inCave);
     toggleClassCached(stickBaseEl, 'blocked', 'dash-blocked', dashState.blocked);
@@ -308,7 +352,7 @@ export function createInputManager(
   }
 
   function startStick(clientX: number, clientY: number): void {
-    const now = Date.now();
+    const now = getNow();
     stickActive = true;
     stickOriginX = clientX;
     stickOriginY = clientY;
@@ -350,7 +394,7 @@ export function createInputManager(
   }
 
   function updateStickPosition(clientX: number, clientY: number): void {
-    const now = Date.now();
+    const now = getNow();
     lastStickClientX = clientX;
     lastStickClientY = clientY;
     if (Math.hypot(clientX - stickStartX, clientY - stickStartY) > 12) {
@@ -362,8 +406,9 @@ export function createInputManager(
     let dist = Math.hypot(dx, dy);
 
     const dashState = getDashStateSafe();
-    const overdriveActive = config.overdriveEnabled && config.overdriveRadius > maxRadius && !dashState.blocked;
-    const overdriveReady = overdriveActive && dashState.ready && !queuedJumpPress && now - lastGestureDashMs > 180;
+    const overdriveActive =
+      config.overdriveEnabled && config.overdriveRadius > maxRadius && !dashState.blocked;
+    const overdriveReady = isOverdriveReady(dashState, now);
 
     if (overdriveReady) {
       if (dist >= config.overdriveRadius && dist > 0.01) {
@@ -410,17 +455,24 @@ export function createInputManager(
     }
     currentDist = dist;
 
-    const stretchReady = overdriveActive && dashState.ready && !queuedJumpPress && now - lastGestureDashMs > 180;
+    const stretchReady =
+      overdriveActive && dashState.ready && !queuedJumpPress && now - lastGestureDashMs > 180;
     const visualClamp = stretchReady ? config.overdriveRadius : maxRadius;
     const visualDist = Math.min(dist, visualClamp);
-    const stretch = stretchReady && dist > maxRadius
-      ? Math.min(1, Math.max(0, (dist - maxRadius) / Math.max(1, config.overdriveRadius - maxRadius)))
-      : 0;
+    const stretch =
+      stretchReady && dist > maxRadius
+        ? Math.min(1, Math.max(0, (dist - maxRadius) / Math.max(1, config.overdriveRadius - maxRadius)))
+        : 0;
     visualCache.lastOverdriveReady = stretchReady;
     updateStickVisual(true, nx * visualDist, ny * visualDist, stretch, dashState);
   }
 
-  function clearStick(allowTap = false, endX = lastStickClientX, endY = lastStickClientY, recordBounce = allowTap): void {
+  function clearStick(
+    allowTap = false,
+    endX = lastStickClientX,
+    endY = lastStickClientY,
+    recordBounce = allowTap
+  ): void {
     const now = Date.now();
     const wasTap = allowTap && !stickMoved && !stickTriggeredDash && now - stickStartMs < 260;
     if (wasTap) {
@@ -489,29 +541,39 @@ export function createInputManager(
     const blockCanvasTouch = (e: EventLike): void => {
       e.preventDefault();
     };
-    canvasEl.addEventListener('touchstart', blockCanvasTouch, { passive: false });
-    canvasEl.addEventListener('touchmove', blockCanvasTouch, { passive: false });
-    canvasEl.addEventListener('touchend', blockCanvasTouch, { passive: false });
-    canvasEl.addEventListener('touchcancel', blockCanvasTouch, { passive: false });
+    listen(canvasEl, 'touchstart', blockCanvasTouch, { passive: false });
+    listen(canvasEl, 'touchmove', blockCanvasTouch, { passive: false });
+    listen(canvasEl, 'touchend', blockCanvasTouch, { passive: false });
+    listen(canvasEl, 'touchcancel', blockCanvasTouch, { passive: false });
   }
 
   if (stickZoneEl) {
-    stickZoneEl.addEventListener('touchstart', (e) => {
-      e.preventDefault();
-      uiCallbacks.onAnyInput?.();
-      if (stickTouchId !== null) return;
-      const touch = e.changedTouches?.[0];
-      if (!touch) return;
-      stickTouchId = touch.identifier;
-      startStick(touch.clientX, touch.clientY);
-    }, { passive: false });
+    listen(
+      stickZoneEl,
+      'touchstart',
+      (e) => {
+        e.preventDefault();
+        uiCallbacks.onAnyInput?.();
+        if (stickTouchId !== null || stickPointerId !== null) return;
+        const touch = e.changedTouches?.[0];
+        if (!touch) return;
+        stickTouchId = touch.identifier;
+        startStick(touch.clientX, touch.clientY);
+      },
+      { passive: false }
+    );
 
-    stickZoneEl.addEventListener('touchmove', (e) => {
-      e.preventDefault();
-      if (stickTouchId === null) return;
-      const touch = findTouchById(e.touches, stickTouchId);
-      if (touch) updateStickPosition(touch.clientX, touch.clientY);
-    }, { passive: false });
+    listen(
+      stickZoneEl,
+      'touchmove',
+      (e) => {
+        e.preventDefault();
+        if (stickTouchId === null) return;
+        const touch = findTouchById(e.touches, stickTouchId);
+        if (touch) updateStickPosition(touch.clientX, touch.clientY);
+      },
+      { passive: false }
+    );
 
     const onStickTouchEnd = (e: EventLike): void => {
       e.preventDefault();
@@ -529,14 +591,15 @@ export function createInputManager(
         clearStick(false, ended?.clientX ?? lastStickClientX, ended?.clientY ?? lastStickClientY, false);
       }
     };
-    stickZoneEl.addEventListener('touchend', onStickTouchEnd, { passive: false });
-    stickZoneEl.addEventListener('touchcancel', onStickTouchCancel, { passive: false });
+    listen(stickZoneEl, 'touchend', onStickTouchEnd, { passive: false });
+    listen(stickZoneEl, 'touchcancel', onStickTouchCancel, { passive: false });
 
-    // Mouse / pen fallback (skip touch so it never double-fires)
-    stickZoneEl.addEventListener('pointerdown', (e) => {
+    // Mouse / pen fallback (primary button only, never collide with active touch)
+    listen(stickZoneEl, 'pointerdown', (e) => {
       if (e.pointerType === 'touch') return;
+      if (typeof e.button === 'number' && e.button !== 0) return;
       e.preventDefault();
-      if (stickPointerId !== null) return;
+      if (stickPointerId !== null || stickTouchId !== null) return;
       uiCallbacks.onAnyInput?.();
       stickPointerId = e.pointerId ?? null;
       try {
@@ -545,7 +608,7 @@ export function createInputManager(
       startStick(e.clientX ?? 0, e.clientY ?? 0);
     });
 
-    stickZoneEl.addEventListener('pointermove', (e) => {
+    listen(stickZoneEl, 'pointermove', (e) => {
       if (e.pointerType === 'touch' || e.pointerId !== stickPointerId) return;
       e.preventDefault();
       updateStickPosition(e.clientX ?? 0, e.clientY ?? 0);
@@ -559,26 +622,37 @@ export function createInputManager(
       if (e.pointerType === 'touch' || e.pointerId !== stickPointerId) return;
       clearStick(false, e.clientX ?? lastStickClientX, e.clientY ?? lastStickClientY, false);
     };
-    stickZoneEl.addEventListener('pointerup', onStickPointerUp);
-    stickZoneEl.addEventListener('pointercancel', onStickPointerCancel);
-    stickZoneEl.addEventListener('lostpointercapture', onStickPointerCancel);
+    listen(stickZoneEl, 'pointerup', onStickPointerUp);
+    listen(stickZoneEl, 'pointercancel', onStickPointerCancel);
+    listen(stickZoneEl, 'lostpointercapture', onStickPointerCancel);
   }
 
   if (jumpBtnEl) {
-    jumpBtnEl.addEventListener('touchstart', (e) => {
-      e.preventDefault();
-      uiCallbacks.onAnyInput?.();
-      const touch = e.changedTouches?.[0];
-      if (!touch) return;
-      jumpTouchId = touch.identifier;
-      jumpHeldTouch = true;
-      queuedJumpPress = true;
-      jumpBtnEl.classList.add('pressed');
-    }, { passive: false });
+    listen(
+      jumpBtnEl,
+      'touchstart',
+      (e) => {
+        e.preventDefault();
+        uiCallbacks.onAnyInput?.();
+        if (jumpTouchId !== null || jumpPointerId !== null) return;
+        const touch = e.changedTouches?.[0];
+        if (!touch) return;
+        jumpTouchId = touch.identifier;
+        jumpHeldTouch = true;
+        queuedJumpPress = true;
+        jumpBtnEl.classList.add('pressed');
+      },
+      { passive: false }
+    );
 
-    jumpBtnEl.addEventListener('touchmove', (e) => {
-      e.preventDefault();
-    }, { passive: false });
+    listen(
+      jumpBtnEl,
+      'touchmove',
+      (e) => {
+        e.preventDefault();
+      },
+      { passive: false }
+    );
 
     const onJumpTouchEnd = (e: EventLike): void => {
       e.preventDefault();
@@ -587,13 +661,15 @@ export function createInputManager(
         clearJump();
       }
     };
-    jumpBtnEl.addEventListener('touchend', onJumpTouchEnd, { passive: false });
-    jumpBtnEl.addEventListener('touchcancel', onJumpTouchEnd, { passive: false });
+    listen(jumpBtnEl, 'touchend', onJumpTouchEnd, { passive: false });
+    listen(jumpBtnEl, 'touchcancel', onJumpTouchEnd, { passive: false });
 
     // Mouse / pen fallback
-    jumpBtnEl.addEventListener('pointerdown', (e) => {
+    listen(jumpBtnEl, 'pointerdown', (e) => {
       if (e.pointerType === 'touch') return;
+      if (typeof e.button === 'number' && e.button !== 0) return;
       e.preventDefault();
+      if (jumpPointerId !== null || jumpTouchId !== null) return;
       uiCallbacks.onAnyInput?.();
       jumpPointerId = e.pointerId ?? null;
       jumpHeldTouch = true;
@@ -604,12 +680,12 @@ export function createInputManager(
       } catch {}
     });
     const onJumpPointerEnd = (e: EventLike): void => {
-      if (e.pointerType === 'touch' || (jumpPointerId !== null && e.pointerId !== jumpPointerId)) return;
+      if (e.pointerType === 'touch' || e.pointerId !== jumpPointerId) return;
       clearJump();
     };
-    jumpBtnEl.addEventListener('pointerup', onJumpPointerEnd);
-    jumpBtnEl.addEventListener('pointercancel', onJumpPointerEnd);
-    jumpBtnEl.addEventListener('lostpointercapture', onJumpPointerEnd);
+    listen(jumpBtnEl, 'pointerup', onJumpPointerEnd);
+    listen(jumpBtnEl, 'pointercancel', onJumpPointerEnd);
+    listen(jumpBtnEl, 'lostpointercapture', onJumpPointerEnd);
   }
 
   if (actionBtnEl) {
@@ -617,44 +693,75 @@ export function createInputManager(
       uiCallbacks.onAnyInput?.();
       queuedAction = true;
       actionBtnEl.classList.add('pressed');
-      setTimeout(() => actionBtnEl.classList.remove('pressed'), 120);
+      if (actionPressTimer !== null) clearTimeout(actionPressTimer);
+      actionPressTimer = setTimeout(() => {
+        actionPressTimer = null;
+        actionBtnEl.classList.remove('pressed');
+      }, 120);
     };
 
-    actionBtnEl.addEventListener('touchstart', (e) => {
-      e.preventDefault();
-      pulseAction();
-    }, { passive: false });
-    actionBtnEl.addEventListener('touchend', (e) => e.preventDefault(), { passive: false });
-    actionBtnEl.addEventListener('touchcancel', (e) => e.preventDefault(), { passive: false });
+    listen(
+      actionBtnEl,
+      'touchstart',
+      (e) => {
+        e.preventDefault();
+        pulseAction();
+      },
+      { passive: false }
+    );
+    listen(actionBtnEl, 'touchend', (e) => e.preventDefault(), { passive: false });
+    listen(actionBtnEl, 'touchcancel', (e) => e.preventDefault(), { passive: false });
 
-    actionBtnEl.addEventListener('pointerdown', (e) => {
+    listen(actionBtnEl, 'pointerdown', (e) => {
       if (e.pointerType === 'touch') return;
+      if (typeof e.button === 'number' && e.button !== 0) return;
       e.preventDefault();
       pulseAction();
     });
   }
 
   const onWindowTouchEnd = (e: EventLike): void => {
-    if (stickTouchId !== null && (findTouchById(e.changedTouches, stickTouchId) || !findTouchById(e.touches, stickTouchId))) {
+    if (
+      stickTouchId !== null &&
+      (findTouchById(e.changedTouches, stickTouchId) || !findTouchById(e.touches, stickTouchId))
+    ) {
       clearStick(false, lastStickClientX, lastStickClientY, false);
     }
-    if (jumpTouchId !== null && (findTouchById(e.changedTouches, jumpTouchId) || !findTouchById(e.touches, jumpTouchId))) {
+    if (
+      jumpTouchId !== null &&
+      (findTouchById(e.changedTouches, jumpTouchId) || !findTouchById(e.touches, jumpTouchId))
+    ) {
       clearJump();
     }
   };
 
   const onWindowPointerEnd = (e: EventLike): void => {
     if (e.pointerType === 'touch') return;
-    if (e.pointerId === stickPointerId) clearStick(false, e.clientX ?? lastStickClientX, e.clientY ?? lastStickClientY, false);
+    if (e.pointerId === stickPointerId)
+      clearStick(false, e.clientX ?? lastStickClientX, e.clientY ?? lastStickClientY, false);
     if (e.pointerId === jumpPointerId) clearJump();
   };
 
+  const isJumpHeldNow = (): boolean =>
+    jumpHeldTouch || keys.has('Space') || keys.has('KeyZ') || keys.has('ShiftLeft') || keys.has('ShiftRight');
+
   // Keyboard support for desktop testing & play
   const onKeyDown = (e: EventLike): void => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
     const tag = e.target?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     const code = e.code;
     if (!code) return;
+
+    if (code === 'Escape') {
+      if (!e.repeat) uiCallbacks.onCancel?.();
+      return;
+    }
+
+    // Do not hijack keyboard activation on focused buttons or while modals/title own input
+    if (tag === 'BUTTON') return;
+    if (!isGameplayInputActive()) return;
+
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
       e.preventDefault();
     }
@@ -672,37 +779,42 @@ export function createInputManager(
       uiCallbacks.onMap?.();
     } else if (code === 'KeyJ') {
       uiCallbacks.onJournal?.();
-    } else if (code === 'Escape') {
-      uiCallbacks.onCancel?.();
     }
   };
 
   const onKeyUp = (e: EventLike): void => {
     const code = e.code;
     if (!code) return;
+    const wasJumpHeld = isJumpHeldNow();
     keys.delete(code);
-    if (code === 'Space' || code === 'KeyZ' || code === 'ShiftLeft' || code === 'ShiftRight') {
+    if (wasJumpHeld && !isJumpHeldNow()) {
       queuedJumpRelease = true;
     }
   };
 
   const onBlur = (): void => {
-    keys.clear();
-    clearStick(false, lastStickClientX, lastStickClientY, false);
-    clearJump();
+    releaseAll();
   };
 
   const win = window as unknown as {
-    addEventListener: (type: string, fn: (e: EventLike) => void, options?: AddEventListenerOptions | boolean) => void;
-    removeEventListener: (type: string, fn: (e: EventLike) => void, options?: EventListenerOptions | boolean) => void;
+    addEventListener: (
+      type: string,
+      fn: (e: EventLike) => void,
+      options?: AddEventListenerOptions | boolean
+    ) => void;
+    removeEventListener: (
+      type: string,
+      fn: (e: EventLike) => void,
+      options?: EventListenerOptions | boolean
+    ) => void;
   };
-  win.addEventListener('keydown', onKeyDown);
-  win.addEventListener('keyup', onKeyUp);
-  win.addEventListener('touchend', onWindowTouchEnd, { passive: true });
-  win.addEventListener('touchcancel', onWindowTouchEnd, { passive: true });
-  win.addEventListener('pointerup', onWindowPointerEnd);
-  win.addEventListener('pointercancel', onWindowPointerEnd);
-  win.addEventListener('blur', onBlur);
+  listen(win, 'keydown', onKeyDown);
+  listen(win, 'keyup', onKeyUp);
+  listen(win, 'touchend', onWindowTouchEnd, { passive: true });
+  listen(win, 'touchcancel', onWindowTouchEnd, { passive: true });
+  listen(win, 'pointerup', onWindowPointerEnd);
+  listen(win, 'pointercancel', onWindowPointerEnd);
+  listen(win, 'blur', onBlur);
 
   function readInput(): Required<InputSnapshot> {
     let kx = 0;
@@ -725,7 +837,12 @@ export function createInputManager(
       moveX = queuedBounceDirX;
       moveY = queuedBounceDirY;
     }
-    const jumpHeld = jumpHeldTouch || keys.has('Space') || keys.has('KeyZ') || keys.has('ShiftLeft') || keys.has('ShiftRight');
+    const jumpHeld =
+      jumpHeldTouch ||
+      keys.has('Space') ||
+      keys.has('KeyZ') ||
+      keys.has('ShiftLeft') ||
+      keys.has('ShiftRight');
 
     const snapshot: Required<InputSnapshot> = {
       moveX,
@@ -754,12 +871,26 @@ export function createInputManager(
     queuedBounceDirY = 0;
   }
 
+  function releaseAll(): void {
+    keys.clear();
+    clearStick(false, lastStickClientX, lastStickClientY, false);
+    clearJump();
+    clearQueued();
+  }
+
   return {
     readInput,
     clearQueued,
-    triggerAction: () => { queuedAction = true; },
-    triggerPulse: () => { queuedJumpPress = true; },
-    setCallbacks: (cbs: InputCallbacks) => { Object.assign(uiCallbacks, cbs); },
+    releaseAll,
+    triggerAction: () => {
+      queuedAction = true;
+    },
+    triggerPulse: () => {
+      queuedJumpPress = true;
+    },
+    setCallbacks: (cbs: InputCallbacks) => {
+      Object.assign(uiCallbacks, cbs);
+    },
     setConfig: (next: Partial<TouchConfig>) => {
       config = normalizeTouchConfig({ ...config, ...(next && typeof next === 'object' ? next : {}) });
       applyRingSizeCss();
@@ -781,13 +912,12 @@ export function createInputManager(
         clearTimeout(bounceBurstTimer);
         bounceBurstTimer = null;
       }
-      win.removeEventListener('keydown', onKeyDown);
-      win.removeEventListener('keyup', onKeyUp);
-      win.removeEventListener('touchend', onWindowTouchEnd);
-      win.removeEventListener('touchcancel', onWindowTouchEnd);
-      win.removeEventListener('pointerup', onWindowPointerEnd);
-      win.removeEventListener('pointercancel', onWindowPointerEnd);
-      win.removeEventListener('blur', onBlur);
+      if (actionPressTimer !== null) {
+        clearTimeout(actionPressTimer);
+        actionPressTimer = null;
+      }
+      for (const cleanup of cleanups) cleanup();
+      cleanups.length = 0;
     }
   };
 }

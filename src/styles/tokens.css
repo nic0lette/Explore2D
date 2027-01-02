@@ -1,16 +1,21 @@
 :root {
+  color-scheme: dark;
+  --font-sans: ui-rounded, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
+  --z-canvas: 0;
+  --z-touch: 10;
+  --z-hud: 20;
+  --z-modal: 60;
+  --z-toast: 80;
+
   --bg-deep: #1d2420;
-  --panel-bg: rgba(27, 33, 28, 0.86);
-  --panel-strong: rgba(26, 31, 27, 0.95);
-  --panel-border: rgba(242, 232, 206, 0.16);
+  --panel-bg: rgba(24, 30, 26, 0.9);
+  --panel-strong: rgba(26, 31, 27, 0.96);
+  --panel-border: rgba(242, 232, 206, 0.18);
   --text-main: #f6efe0;
-  --text-muted: #c9c0ab;
+  --text-muted: #d2c9b6;
   --amber: #f0a83f;
-  --amber-deep: #c97f20;
   --teal: #49d4c2;
-  --coral: #e56a6a;
-  --sage: #86ba6d;
-  --radius: 16px;
 }
 
 * {
@@ -18,27 +23,33 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-html, body {
+html,
+body {
   position: fixed;
   inset: 0;
   margin: 0;
   padding: 0;
   width: 100%;
-  height: 100%;
   height: 100dvh;
   overflow: hidden;
   overscroll-behavior: none;
   touch-action: none;
   background: var(--bg-deep);
   color: var(--text-main);
-  font-family: "Nunito", system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans);
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
 
 button {
+  font-family: var(--font-sans);
   -webkit-touch-callout: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
 }
 
 #app {
@@ -55,6 +66,7 @@ button {
 #game-canvas {
   position: fixed;
   inset: 0;
+  z-index: var(--z-canvas);
   display: block;
   width: 100%;
   height: 100%;
@@ -63,20 +75,28 @@ button {
 }
 
 .hidden {
+  /* biome-ignore lint/complexity/noImportantStyles: utility override must beat component display rules */
   display: none !important;
 }
 
-.btn-primary, .btn-secondary, .btn-ghost, .chip-btn {
-  border-radius: 14px;
-  border: 1px solid transparent;
-  font-family: "Nunito", sans-serif;
-  font-weight: 800;
-  cursor: pointer;
-  transition: transform 90ms ease, opacity 120ms ease;
+.scroll-pane {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 
-.btn-primary:active, .btn-secondary:active, .chip-btn:active {
-  transform: scale(0.97);
+.btn-primary,
+.btn-secondary,
+.btn-ghost,
+.chip-btn {
+  border-radius: 14px;
+  border: 1px solid transparent;
+  font-family: var(--font-sans);
+  font-weight: 800;
+  cursor: pointer;
+  transition:
+    transform 90ms ease,
+    opacity 120ms ease;
 }
 
 .btn-primary {
@@ -89,7 +109,7 @@ button {
 .btn-secondary {
   padding: 11px 16px;
   font-size: 14px;
-  background: rgba(246, 239, 224, 0.11);
+  background: rgba(246, 239, 224, 0.12);
   border-color: var(--panel-border);
   color: var(--text-main);
 }
@@ -116,6 +136,12 @@ button {
   border-color: transparent;
 }
 
+.btn-primary:active,
+.btn-secondary:active,
+.chip-btn:active {
+  transform: scale(0.97);
+}
+
 .icon-btn {
   position: relative;
   width: 40px;
@@ -129,9 +155,10 @@ button {
   justify-content: center;
   cursor: pointer;
   touch-action: manipulation;
-  backdrop-filter: blur(8px);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
-  transition: transform 90ms ease, background 140ms ease;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
+  transition:
+    transform 90ms ease,
+    background 140ms ease;
 }
 
 .icon-btn:active {
@@ -139,8 +166,8 @@ button {
 }
 
 .icon-btn.small {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   font-size: 20px;
   line-height: 1;
 }
@@ -149,12 +176,13 @@ button {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(12, 17, 14, 0.62);
+  background: rgba(12, 17, 14, 0.66);
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  z-index: 60;
-  padding: 12px;
+  z-index: var(--z-modal);
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   backdrop-filter: blur(4px);
 }
 
@@ -181,14 +209,10 @@ button {
 }
 
 .sheet-header h2 {
-  font-family: "Fraunces", Georgia, ui-serif, serif;
+  font-family: var(--font-serif);
   margin: 0;
   font-size: 20px;
   color: var(--text-main);
-}
-
-.settings-panel, .victory-panel {
-  align-self: center;
 }
 
 .settings-actions {
@@ -197,7 +221,7 @@ button {
   gap: 8px;
 }
 
-.map-stats {
+.muted-caption {
   margin: 0;
   font-size: 12px;
   color: var(--text-muted);
@@ -208,5 +232,20 @@ button {
 @media (min-width: 900px) {
   .modal-backdrop {
     align-items: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: must override inline/component animations for reduced motion */
+    animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: must override inline/component animations for reduced motion */
+    animation-iteration-count: 1 !important;
+    /* biome-ignore lint/complexity/noImportantStyles: must override inline/component transitions for reduced motion */
+    transition-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: must override smooth scrolling for reduced motion */
+    scroll-behavior: auto !important;
   }
 }

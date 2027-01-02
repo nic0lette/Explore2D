@@ -3,6 +3,7 @@
   "short_name": "Explore2D",
   "version": "v18",
   "description": "Peaceful procedural 2D wilderness survival and drifting lantern caverns.",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

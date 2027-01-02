@@ -8,25 +8,7 @@
  */
 
 import { BIOME, RESOURCE } from './constants.ts';
-import { mulberry32, hashSeed, createNoise2D, randRange } from './prng.ts';
-import {
-  generateOverworld,
-  tileIndex,
-  inBounds,
-  bfsReachable,
-  carvePath,
-  getWorldReachabilityReport
-} from './worldGen.ts';
-import {
-  clearArea,
-  finalizeNodeMap,
-  removeNodesNear,
-  revealInitialFog,
-  markOccupiedRect,
-  createNodeAdder,
-  placeIslandShrine,
-  spawnBoxWisps
-} from './worldGenHelpers.ts';
+import { createNoise2D, hashSeed, mulberry32, randRange } from './prng.ts';
 import { placeIslandStoryPois } from './storyEngine.ts';
 import type {
   BfsScratch,
@@ -36,10 +18,20 @@ import type {
   IslandDef,
   IslandId,
   Portal,
-  ReachabilityReport,
   WorldNode,
   WorldState
 } from './types.ts';
+import { bfsReachable, carvePath, generateOverworld, inBounds, tileIndex } from './worldGen.ts';
+import {
+  clearArea,
+  createNodeAdder,
+  finalizeNodeMap,
+  markOccupiedRect,
+  placeIslandShrine,
+  removeNodesNear,
+  revealInitialFog,
+  spawnBoxWisps
+} from './worldGenHelpers.ts';
 
 export const ISLAND_ORDER: IslandId[] = ['hearth_isle', 'amber_atoll', 'rime_crag'];
 
@@ -84,20 +76,39 @@ function placeHearthIslePortal(world: WorldState): WorldState {
   const rng = mulberry32(world.seedNum ^ 0x4a5b6c7d);
   const reach0 = bfsReachable(world.tiles, world.bridgeTiles, world.spawn.tx, world.spawn.ty, {}, size);
 
+  const isPortalLandingSafe = (tx: number, ty: number): boolean => {
+    for (let oy = -1; oy <= 2; oy++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        const cx = tx + ox;
+        const cy = ty + oy;
+        if (!inBounds(cx, cy, size)) return false;
+        const cIdx = tileIndex(cx, cy, size);
+        if (!reach0[cIdx]) return false;
+        const b = world.tiles[cIdx];
+        if (b === BIOME.WATER || b === BIOME.CHASM || b === BIOME.WIND_CHASM || b === BIOME.CLIFF_LEDGE) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+
   let chosen: { tx: number; ty: number } | null = null;
-  for (let tries = 0; tries < 300 && !chosen; tries++) {
+  for (let tries = 0; tries < 360 && !chosen; tries++) {
     const ang = rng() * Math.PI * 2;
     const dist = randRange(rng, 10, 17);
     const tx = Math.round(world.spawn.tx + Math.cos(ang) * dist);
     const ty = Math.round(world.spawn.ty + Math.sin(ang) * dist);
-    if (!inBounds(tx, ty, size) || tx < 4 || ty < 4 || tx > size - 5 || ty > size - 5) continue;
+    if (!inBounds(tx, ty, size) || tx < 4 || ty < 4 || tx > size - 5 || ty > size - 6) continue;
     const idx = tileIndex(tx, ty, size);
     if (!reach0[idx]) continue;
     const b = world.tiles[idx];
     if (b !== BIOME.MEADOW && b !== BIOME.GROVE) continue;
+    if (!isPortalLandingSafe(tx, ty)) continue;
     if (Math.hypot(tx - world.spawn.tx, ty - world.spawn.ty) < 6) continue;
     if (world.entrances.some((e) => Math.hypot(e.tx - tx, e.ty - ty) < 4)) continue;
-    if ((world.shrines || []).some((sh) => sh.stones.some((st) => Math.hypot(st.tx - tx, st.ty - ty) < 3))) continue;
+    if ((world.shrines || []).some((sh) => sh.stones.some((st) => Math.hypot(st.tx - tx, st.ty - ty) < 3)))
+      continue;
     chosen = { tx, ty };
   }
 
@@ -109,8 +120,14 @@ function placeHearthIslePortal(world: WorldState): WorldState {
       [world.spawn.tx - 6, world.spawn.ty + 5]
     ];
     for (const [fx, fy] of fallbackCandidates) {
-      if (inBounds(fx, fy, size)) {
-        world.tiles[tileIndex(fx, fy, size)] = BIOME.MEADOW;
+      if (inBounds(fx, fy, size) && inBounds(fx, fy + 2, size)) {
+        for (let oy = -1; oy <= 2; oy++) {
+          for (let ox = -1; ox <= 1; ox++) {
+            const cx = fx + ox;
+            const cy = fy + oy;
+            if (inBounds(cx, cy, size)) world.tiles[tileIndex(cx, cy, size)] = BIOME.MEADOW;
+          }
+        }
         chosen = { tx: fx, ty: fy };
         break;
       }
@@ -225,12 +242,22 @@ function generateAmberAtoll(worldSeed: string, opts: { size?: number } = {}): Wo
     clearArea(tiles, size, pt.x, pt.y, 2.0, BIOME.WATER);
     return pt;
   });
+  // Oasis rim points are standable BIOME.OASIS tiles (NOT the water pool center!)
+  const oasisRimTargets = oasisAngles.map((a) => {
+    const rOuter = Math.max(0, ringR - 4.0);
+    return toWorld(Math.cos(a) * rOuter, Math.sin(a) * rOuter);
+  });
 
+  // Connect oasis 0 and oasis 2 via a gently curved rotated sandbar without paving over oasis water pools
+  const startLocal = { lx: Math.cos(oasisAngles[0]) * ringR, ly: Math.sin(oasisAngles[0]) * ringR };
+  const endLocal = { lx: Math.cos(oasisAngles[2]) * ringR, ly: Math.sin(oasisAngles[2]) * ringR };
   for (let s = 0; s <= 24; s++) {
     const f = s / 24;
-    const bx = Math.round(oasisCenters[0].x + (oasisCenters[2].x - oasisCenters[0].x) * f + Math.sin(f * Math.PI) * -9);
-    const by = Math.round(oasisCenters[0].y + (oasisCenters[2].y - oasisCenters[0].y) * f);
-    clearArea(tiles, size, bx, by, 2.1, BIOME.DUNES);
+    const lx = startLocal.lx + (endLocal.lx - startLocal.lx) * f + Math.sin(f * Math.PI) * (-size * 0.06);
+    const ly = startLocal.ly + (endLocal.ly - startLocal.ly) * f;
+    const pt = toWorld(lx, ly);
+    if (oasisCenters.some((oc) => Math.hypot(oc.x - pt.x, oc.y - pt.y) < 4.5)) continue;
+    clearArea(tiles, size, pt.x, pt.y, 2.1, BIOME.DUNES);
   }
 
   const spawnPt = toWorld(Math.cos(1.12) * ringR, Math.sin(1.12) * ringR);
@@ -292,7 +319,7 @@ function generateAmberAtoll(worldSeed: string, opts: { size?: number } = {}): Wo
   const scratch: BfsScratch = { queueX: new Int16Array(total), queueY: new Int16Array(total) };
   const reach0 = bfsReachable(tiles, bridgeTiles, spawnPt.x, spawnPt.y, {}, size, scratch);
   let carved = false;
-  for (const pt of [rimePortalPt, cave1Pt, cave2Pt, ...oasisCenters]) {
+  for (const pt of [rimePortalPt, cave1Pt, cave2Pt, ...oasisRimTargets]) {
     if (!reach0[tileIndex(pt.x, pt.y, size)]) {
       carvePath(tiles, spawnPt.x, spawnPt.y, pt.x, pt.y, BIOME.DUNES, rng, 2, size, spawnPt.x, spawnPt.y);
       carved = true;
@@ -476,12 +503,26 @@ function generateRimeCrag(worldSeed: string, opts: { size?: number } = {}): Worl
   }
 
   const ridgeCenter = toWorld(size * 0.145, -lobeOff * 1.08);
-  clearArea(tiles, size, ridgeCenter.x, ridgeCenter.y, 8.2, BIOME.HIGHLANDS);
-  for (let a = 0; a < 14; a++) {
-    const ang = (a / 14) * Math.PI * 2;
-    const rx = Math.round(ridgeCenter.x + Math.cos(ang) * 8.2);
-    const ry = Math.round(ridgeCenter.y + Math.sin(ang) * 8.2);
-    clearArea(tiles, size, rx, ry, 1.1, a === 5 || a === 6 ? BIOME.CLIFF_LEDGE : BIOME.CHASM);
+  const ridgeR = Math.max(7.2, size * 0.052);
+  const moatInner = ridgeR - 1.2;
+  const moatOuter = ridgeR + 1.4;
+  const moatBound = Math.ceil(moatOuter + 1);
+  clearArea(tiles, size, ridgeCenter.x, ridgeCenter.y, moatOuter, BIOME.HIGHLANDS);
+  // Stamp a continuous gap-free CHASM ring with one CLIFF_LEDGE approach arc (requires wall_gloves)
+  const entryAng = Math.PI * 0.78;
+  for (let oy = -moatBound; oy <= moatBound; oy++) {
+    for (let ox = -moatBound; ox <= moatBound; ox++) {
+      const tx = ridgeCenter.x + ox;
+      const ty = ridgeCenter.y + oy;
+      if (!inBounds(tx, ty, size)) continue;
+      const d = Math.hypot(ox, oy);
+      if (d < moatInner || d > moatOuter) continue;
+      const ang = Math.atan2(oy, ox);
+      let diff = ang - entryAng;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      tiles[tileIndex(tx, ty, size)] = Math.abs(diff) <= 0.42 ? BIOME.CLIFF_LEDGE : BIOME.CHASM;
+    }
   }
 
   const spawnPt = toWorld(-2, lobeOff * 1.05);
@@ -562,9 +603,29 @@ function generateRimeCrag(worldSeed: string, opts: { size?: number } = {}): Worl
     bfsReachable(tiles, bridgeTiles, spawnPt.x, spawnPt.y, {}, size, { ...scratch, visited: reach0 });
   }
 
-  const reachGloves = bfsReachable(tiles, bridgeTiles, spawnPt.x, spawnPt.y, { wall_gloves: true }, size, scratch);
+  const reachGloves = bfsReachable(
+    tiles,
+    bridgeTiles,
+    spawnPt.x,
+    spawnPt.y,
+    { wall_gloves: true },
+    size,
+    scratch
+  );
   if (!reachGloves[tileIndex(ridgeCenter.x, ridgeCenter.y, size)]) {
-    carvePath(tiles, springMid.x, springMid.y, ridgeCenter.x, ridgeCenter.y, BIOME.CLIFF_LEDGE, rng, 1, size, spawnPt.x, spawnPt.y);
+    carvePath(
+      tiles,
+      springMid.x,
+      springMid.y,
+      ridgeCenter.x,
+      ridgeCenter.y,
+      BIOME.CLIFF_LEDGE,
+      rng,
+      1,
+      size,
+      spawnPt.x,
+      spawnPt.y
+    );
   }
 
   const occupied = new Set<number>();
@@ -612,7 +673,7 @@ function generateRimeCrag(worldSeed: string, opts: { size?: number } = {}): Worl
       if (b === BIOME.TAIGA) {
         if (r < 0.044) tryAdd(tx, ty, RESOURCE.WOOD, 2);
         else if (r < 0.064) tryAdd(tx, ty, RESOURCE.BERRY, 2);
-        else if (r < 0.080) tryAdd(tx, ty, RESOURCE.FIBER, 1);
+        else if (r < 0.08) tryAdd(tx, ty, RESOURCE.FIBER, 1);
         else if (r < 0.092) tryAdd(tx, ty, RESOURCE.STONE, 1);
       } else if (b === BIOME.MIST_BOG) {
         if (r < 0.042) tryAdd(tx, ty, RESOURCE.MOSS, 2);
@@ -622,7 +683,7 @@ function generateRimeCrag(worldSeed: string, opts: { size?: number } = {}): Worl
       } else if (b === BIOME.TUNDRA || b === BIOME.HIGHLANDS) {
         if (r < 0.036) tryAdd(tx, ty, RESOURCE.CRYSTAL, 1);
         else if (r < 0.064) tryAdd(tx, ty, RESOURCE.STONE, 2);
-        else if (r < 0.080) tryAdd(tx, ty, RESOURCE.WOOD, 1);
+        else if (r < 0.08) tryAdd(tx, ty, RESOURCE.WOOD, 1);
       }
     }
   }
@@ -669,19 +730,19 @@ function generateRimeCrag(worldSeed: string, opts: { size?: number } = {}): Worl
   };
 }
 
+const ISLAND_GENERATORS: Record<IslandId, (seed: string, opts: { size?: number }) => WorldState> = {
+  hearth_isle: (worldSeed, opts) => placeHearthIslePortal(generateOverworld(worldSeed, opts)),
+  amber_atoll: generateAmberAtoll,
+  rime_crag: generateRimeCrag
+};
+
 export function generateIsland(
   worldSeed: string = 'hearth-1',
   islandId: IslandId = 'hearth_isle',
   opts: { size?: number } = {}
 ): WorldState {
-  let world: WorldState;
-  if (islandId === 'amber_atoll') world = generateAmberAtoll(worldSeed, opts);
-  else if (islandId === 'rime_crag') world = generateRimeCrag(worldSeed, opts);
-  else world = placeHearthIslePortal(generateOverworld(worldSeed, opts));
+  const generator = ISLAND_GENERATORS[islandId] ?? ISLAND_GENERATORS.hearth_isle;
+  const world = generator(worldSeed, opts);
   placeIslandStoryPois(world);
   return world;
-}
-
-export function getIslandReachabilityReport(world: WorldState): ReachabilityReport {
-  return getWorldReachabilityReport(world);
 }

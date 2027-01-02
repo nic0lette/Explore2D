@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { fade, fly } from 'svelte/transition';
   import { ISLAND_DEFS, ISLAND_ORDER } from '../core/islands.ts';
   import type { GameController } from '../app/gameController.ts';
   import { i18n } from '../i18n/store.svelte.ts';
+  import ModalShell from './ModalShell.svelte';
 
   interface Props {
     controller: GameController;
@@ -27,30 +27,27 @@
       controller.renderBigMap(bigMapCanvas);
     }
   });
-
-  function handleBackdropClick(e: MouseEvent): void {
-    if (e.target === e.currentTarget) controller.closeAllModals();
-  }
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_element_interactions -->
-<div
-  id="map-modal"
-  class="modal-backdrop"
-  role="dialog"
-  aria-modal="true"
-  aria-label={i18n.t('map.aria')}
-  tabindex="-1"
-  onclick={handleBackdropClick}
-  transition:fade={{ duration: 150 }}
->
-  <div class="sheet-panel map-panel" transition:fly={{ y: 24, duration: 180 }}>
-    <div class="sheet-header">
+<div id="map-modal">
+  <ModalShell
+    align="center"
+    ariaLabel={i18n.t('map.aria')}
+    panelClass="map-panel"
+    onClose={() => controller.closeAllModals()}
+  >
+    {#snippet header()}
       <h2 id="map-title">{mapData.title}</h2>
-      <button id="btn-close-map" class="icon-btn small" type="button" aria-label={i18n.t('common.close')} onclick={() => controller.closeAllModals()}>×</button>
-    </div>
+      <button
+        id="btn-close-map"
+        class="icon-btn small"
+        type="button"
+        aria-label={i18n.t('common.close')}
+        onclick={() => controller.closeAllModals()}
+      >×</button>
+    {/snippet}
 
-    <div id="sea-chart" class="sea-chart" aria-label={i18n.t('map.connectedIslandsAria')}>
+    <div id="sea-chart" class="sea-chart" role="region" aria-label={i18n.t('map.connectedIslandsAria')}>
       {#each islands as item (item.id)}
         {#if item.idx > 0}
           <span class={['sea-link', { linked: item.unlocked }]} aria-hidden="true"></span>
@@ -59,15 +56,15 @@
           type="button"
           class={['island-node', { active: item.isCurrent, unlocked: item.unlocked && !item.isCurrent, locked: !item.unlocked }]}
           disabled={!item.unlocked || item.isCurrent}
-          title={item.isCurrent
+          aria-label={item.isCurrent
             ? i18n.t('map.islandCurrentTitle', { name: i18n.tKey(item.def.nameKey) })
             : item.unlocked
               ? i18n.t('map.islandTravelTitle', { name: i18n.tKey(item.def.nameKey) })
-              : i18n.tKey(item.def.unlockHintKey)}
+              : `${i18n.t('common.locked')}: ${i18n.tKey(item.def.unlockHintKey)}`}
           onclick={() => controller.travelIsland(item.id)}
         >
           <span class="island-name">{item.unlocked ? i18n.tKey(item.def.shortNameKey) : i18n.t('common.locked')}</span>
-          <span class="climate-tag {item.def.climate}">{item.unlocked ? i18n.tKey(item.def.climateKey) : i18n.t('map.lockedClimate')}</span>
+          <span class="climate-tag {item.def.climate}">{item.unlocked ? i18n.tKey(item.def.climateKey) : i18n.tKey(item.def.unlockHintKey)}</span>
         </button>
       {/each}
     </div>
@@ -75,30 +72,27 @@
     <canvas id="big-map-canvas" width="320" height="320" bind:this={bigMapCanvas}></canvas>
 
     <div class="map-legend">
-      <span><i class="dot fire"></i>{i18n.t('map.legend.camp')}</span>
-      <span><i class="dot npc"></i>{i18n.t('map.legend.guide')}</span>
-      <span><i class="dot lore"></i>{i18n.t('map.legend.lore')}</span>
-      <span><i class="dot portal"></i>{i18n.t('map.legend.portal')}</span>
-      <span><i class="dot shrine"></i>{i18n.t('map.legend.shrine')}</span>
-      <span><i class="dot t1"></i>{i18n.t('map.legend.t1')}</span>
-      <span><i class="dot t2"></i>{i18n.t('map.legend.t2')}</span>
-      <span><i class="dot t3"></i>{i18n.t('map.legend.t3')}</span>
-      <span><i class="dot t4"></i>{i18n.t('map.legend.t4')}</span>
+      <span><i class="dot fire" aria-hidden="true"></i>{i18n.t('map.legend.camp')}</span>
+      <span><i class="dot npc" aria-hidden="true"></i>{i18n.t('map.legend.guide')}</span>
+      <span><i class="dot lore" aria-hidden="true"></i>{i18n.t('map.legend.lore')}</span>
+      <span><i class="dot portal" aria-hidden="true"></i>{i18n.t('map.legend.portal')}</span>
+      <span><i class="dot shrine" aria-hidden="true"></i>{i18n.t('map.legend.shrine')}</span>
+      <span><i class="dot t1" aria-hidden="true"></i>{i18n.t('map.legend.t1')}</span>
+      <span><i class="dot t2" aria-hidden="true"></i>{i18n.t('map.legend.t2')}</span>
+      <span><i class="dot t3" aria-hidden="true"></i>{i18n.t('map.legend.t3')}</span>
+      <span><i class="dot t4" aria-hidden="true"></i>{i18n.t('map.legend.t4')}</span>
     </div>
 
-    <p id="map-stats" class="map-stats">{mapData.statsText}</p>
-  </div>
+    <p id="map-stats" class="muted-caption">{mapData.statsText}</p>
+  </ModalShell>
 </div>
 
 <style>
-  .map-panel {
-    align-items: center;
-    align-self: center;
-  }
-
   #big-map-canvas {
-    width: min(300px, 76vw);
-    height: min(300px, 76vw);
+    display: block;
+    align-self: center;
+    width: min(300px, 76vw, 44dvh);
+    height: min(300px, 76vw, 44dvh);
     border-radius: 14px;
     border: 1px solid var(--panel-border);
   }
@@ -134,17 +128,18 @@
   .sea-chart {
     width: 100%;
     display: flex;
-    align-items: center;
+    align-items: stretch;
     justify-content: center;
     gap: 0;
-    padding: 6px 4px;
+    padding: 4px 2px;
   }
 
   .sea-link {
-    flex: 0 0 18px;
+    flex: 0 0 14px;
+    align-self: center;
     height: 2px;
     background: transparent;
-    border-top: 2px dashed rgba(201, 192, 171, 0.34);
+    border-top: 2px dashed rgba(210, 201, 182, 0.38);
   }
 
   .sea-link.linked {
@@ -155,16 +150,18 @@
   .island-node {
     flex: 1 1 0;
     min-width: 0;
+    min-height: 44px;
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
     gap: 2px;
-    padding: 7px 6px;
+    padding: 6px 5px;
     border-radius: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.06);
     color: var(--text-main);
-    font-family: "Nunito", system-ui, sans-serif;
+    font-family: var(--font-sans);
     cursor: pointer;
     transition: transform 90ms ease, border-color 140ms ease, background 140ms ease;
   }
@@ -174,18 +171,17 @@
   }
 
   .island-node.active {
-    border-color: rgba(94, 242, 219, 0.8);
-    background: rgba(94, 242, 219, 0.14);
-    box-shadow: 0 0 0 1px rgba(94, 242, 219, 0.3);
+    border-color: rgba(94, 242, 219, 0.85);
+    background: rgba(94, 242, 219, 0.16);
   }
 
   .island-node.unlocked:hover {
-    border-color: rgba(255, 224, 122, 0.65);
+    border-color: rgba(255, 224, 122, 0.7);
     background: rgba(255, 224, 122, 0.12);
   }
 
   .island-node.locked {
-    opacity: 0.52;
+    opacity: 0.72;
     cursor: default;
     border-style: dashed;
   }
@@ -202,17 +198,17 @@
   .climate-tag {
     font-size: 9px;
     font-weight: 800;
-    letter-spacing: 0.03em;
-    text-transform: uppercase;
+    letter-spacing: 0.02em;
     padding: 1px 6px;
     border-radius: 99px;
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.12);
     color: var(--text-muted);
     max-width: 100%;
     text-align: center;
+    line-height: 1.25;
   }
 
-  .climate-tag.temperate { color: #b5e39d; background: rgba(134, 186, 109, 0.18); }
-  .climate-tag.hot { color: #ffd485; background: rgba(240, 168, 63, 0.2); }
-  .climate-tag.cold { color: #a8dcff; background: rgba(134, 200, 255, 0.2); }
+  .climate-tag.temperate { color: #c4eba8; background: rgba(134, 186, 109, 0.22); }
+  .climate-tag.hot { color: #ffd996; background: rgba(240, 168, 63, 0.24); }
+  .climate-tag.cold { color: #b8e2ff; background: rgba(134, 200, 255, 0.24); }
 </style>

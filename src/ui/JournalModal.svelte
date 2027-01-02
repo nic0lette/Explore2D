@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { fade, fly } from 'svelte/transition';
   import { ISLAND_DEFS } from '../core/islands.ts';
   import { JOURNAL_ENTRIES, STORY_QUESTS } from '../data/story.ts';
   import type { GameController } from '../app/gameController.ts';
   import { i18n } from '../i18n/store.svelte.ts';
+  import ModalShell from './ModalShell.svelte';
 
   interface Props {
     controller: GameController;
@@ -13,6 +13,9 @@
   const data = $derived(controller.ui.journalData);
 
   let activeTab = $state<'quests' | 'mystery' | 'field_notes'>('quests');
+
+  const discoveredSet = $derived(new Set(data.discoveredEntries));
+  const readSet = $derived(new Set(data.readEntries));
 
   const questRows = $derived(
     STORY_QUESTS.filter((q) => Boolean(data.quests[q.id])).map((q) => {
@@ -35,73 +38,37 @@
     })
   );
 
-  const mysteryEntries = $derived(
-    JOURNAL_ENTRIES.filter((e) => e.category === 'mystery').map((e) => {
-      const discovered = data.discoveredEntries.includes(e.id);
-      const read = data.readEntries.includes(e.id);
-      const islandShort = e.islandId
-        ? i18n.tKey(ISLAND_DEFS[e.islandId]?.shortNameKey || 'island.fallbackShort')
-        : '';
-      return {
-        def: e,
-        discovered,
-        unread: discovered && !read,
-        title: discovered ? i18n.tKey(e.titleKey) : i18n.t('journal.undiscoveredTitle'),
-        subtitle: discovered
-          ? i18n.tKey(e.subtitleKey)
-          : islandShort
-            ? i18n.t('journal.hintOnIsland', { island: islandShort })
-            : i18n.t('journal.hintExplore'),
-        body: discovered ? i18n.tKey(e.bodyKey) : ''
-      };
-    })
-  );
-
-  const fieldEntries = $derived(
-    JOURNAL_ENTRIES.filter((e) => e.category === 'field_notes').map((e) => {
-      const discovered = data.discoveredEntries.includes(e.id);
-      const read = data.readEntries.includes(e.id);
-      const islandShort = e.islandId
-        ? i18n.tKey(ISLAND_DEFS[e.islandId]?.shortNameKey || 'island.fallbackShort')
-        : '';
-      return {
-        def: e,
-        discovered,
-        unread: discovered && !read,
-        title: discovered ? i18n.tKey(e.titleKey) : i18n.t('journal.undiscoveredTitle'),
-        subtitle: discovered
-          ? i18n.tKey(e.subtitleKey)
-          : islandShort
-            ? i18n.t('journal.hintOnIsland', { island: islandShort })
-            : i18n.t('journal.hintExplore'),
-        body: discovered ? i18n.tKey(e.bodyKey) : ''
-      };
-    })
-  );
-
-  const visibleEntries = $derived(activeTab === 'mystery' ? mysteryEntries : fieldEntries);
-  const unreadTotal = $derived(
-    data.discoveredEntries.filter((id) => !data.readEntries.includes(id)).length
-  );
-
-  function handleBackdropClick(e: MouseEvent): void {
-    if (e.target === e.currentTarget) controller.closeAllModals();
+  function mapEntry(e: (typeof JOURNAL_ENTRIES)[number]) {
+    const discovered = discoveredSet.has(e.id);
+    const read = readSet.has(e.id);
+    const islandShort = e.islandId
+      ? i18n.tKey(ISLAND_DEFS[e.islandId]?.shortNameKey || 'island.fallbackShort')
+      : '';
+    return {
+      def: e,
+      discovered,
+      unread: discovered && !read,
+      title: discovered ? i18n.tKey(e.titleKey) : i18n.t('journal.undiscoveredTitle'),
+      subtitle: discovered
+        ? i18n.tKey(e.subtitleKey)
+        : islandShort
+          ? i18n.t('journal.hintOnIsland', { island: islandShort })
+          : i18n.t('journal.hintExplore'),
+      body: discovered ? i18n.tKey(e.bodyKey) : ''
+    };
   }
+
+  const mysteryEntries = $derived(JOURNAL_ENTRIES.filter((e) => e.category === 'mystery').map(mapEntry));
+  const fieldEntries = $derived(JOURNAL_ENTRIES.filter((e) => e.category === 'field_notes').map(mapEntry));
+  const unreadMystery = $derived(mysteryEntries.filter((e) => e.unread).length);
+  const unreadField = $derived(fieldEntries.filter((e) => e.unread).length);
+  const unreadTotal = $derived(unreadMystery + unreadField);
+  const visibleEntries = $derived(activeTab === 'mystery' ? mysteryEntries : fieldEntries);
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_element_interactions -->
-<div
-  id="journal-modal"
-  class="modal-backdrop"
-  role="dialog"
-  aria-modal="true"
-  aria-label={i18n.t('journal.aria')}
-  tabindex="-1"
-  onclick={handleBackdropClick}
-  transition:fade={{ duration: 150 }}
->
-  <div class="sheet-panel journal-panel" transition:fly={{ y: 26, duration: 180 }}>
-    <div class="sheet-header">
+<div id="journal-modal">
+  <ModalShell ariaLabel={i18n.t('journal.aria')} onClose={() => controller.closeAllModals()}>
+    {#snippet header()}
       <h2>{i18n.t('journal.title')}</h2>
       <div class="header-actions">
         {#if unreadTotal > 0}
@@ -122,39 +89,56 @@
           onclick={() => controller.closeAllModals()}
         >×</button>
       </div>
-    </div>
+    {/snippet}
 
-    <div class="journal-tabs" role="tablist">
+    <div class="journal-tabs" role="tablist" aria-label={i18n.t('journal.aria')}>
       <button
+        id="tab-quests"
         type="button"
         role="tab"
         aria-selected={activeTab === 'quests'}
+        aria-controls="panel-journal-content"
         class={['tab-btn', { active: activeTab === 'quests' }]}
         onclick={() => { activeTab = 'quests'; }}
       >
         {i18n.t('journal.tab.quests')}
       </button>
       <button
+        id="tab-mystery"
         type="button"
         role="tab"
         aria-selected={activeTab === 'mystery'}
+        aria-controls="panel-journal-content"
         class={['tab-btn', { active: activeTab === 'mystery' }]}
         onclick={() => { activeTab = 'mystery'; }}
       >
         {i18n.t('journal.tab.mystery')}
+        {#if unreadMystery > 0}
+          <span class="tab-badge">{i18n.formatNumber(unreadMystery)}</span>
+        {/if}
       </button>
       <button
+        id="tab-field-notes"
         type="button"
         role="tab"
         aria-selected={activeTab === 'field_notes'}
+        aria-controls="panel-journal-content"
         class={['tab-btn', { active: activeTab === 'field_notes' }]}
         onclick={() => { activeTab = 'field_notes'; }}
       >
         {i18n.t('journal.tab.fieldNotes')}
+        {#if unreadField > 0}
+          <span class="tab-badge">{i18n.formatNumber(unreadField)}</span>
+        {/if}
       </button>
     </div>
 
-    <div class="journal-list">
+    <div
+      id="panel-journal-content"
+      class="journal-list"
+      role="tabpanel"
+      aria-labelledby={activeTab === 'quests' ? 'tab-quests' : activeTab === 'mystery' ? 'tab-mystery' : 'tab-field-notes'}
+    >
       {#if activeTab === 'quests'}
         {#if questRows.length === 0}
           <p class="journal-empty">{i18n.t('journal.noQuests')}</p>
@@ -184,20 +168,22 @@
       {:else}
         {#each visibleEntries as entry (entry.def.id)}
           {#if entry.discovered}
-            <button
-              type="button"
-              class={['journal-card entry-card', { unread: entry.unread }]}
-              onclick={() => controller.markJournalEntryRead(entry.def.id)}
-            >
+            <article class={['journal-card entry-card', { unread: entry.unread }]}>
               <div class="card-top">
                 <h3 class="card-title">{entry.title}</h3>
                 {#if entry.unread}
-                  <span class="unread-badge">{i18n.t('journal.unreadBadge')}</span>
+                  <button
+                    type="button"
+                    class="unread-badge-btn"
+                    onclick={() => controller.markJournalEntryRead(entry.def.id)}
+                  >
+                    {i18n.t('journal.unreadBadge')}
+                  </button>
                 {/if}
               </div>
               <p class="card-subtitle">{entry.subtitle}</p>
               <p class="card-body">{entry.body}</p>
-            </button>
+            </article>
           {:else}
             <article class="journal-card locked-card">
               <h3 class="card-title">{entry.title}</h3>
@@ -207,7 +193,7 @@
         {/each}
       {/if}
     </div>
-  </div>
+  </ModalShell>
 </div>
 
 <style>
@@ -224,12 +210,17 @@
   }
 
   .tab-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 40px;
     padding: 8px 6px;
     border-radius: 10px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
     color: var(--text-muted);
-    font-family: "Nunito", sans-serif;
+    font-family: var(--font-sans);
     font-size: 12px;
     font-weight: 800;
     cursor: pointer;
@@ -239,22 +230,31 @@
   }
 
   .tab-btn.active {
-    background: rgba(240, 168, 63, 0.18);
-    border-color: rgba(240, 168, 63, 0.65);
+    background: rgba(240, 168, 63, 0.2);
+    border-color: rgba(240, 168, 63, 0.72);
     color: #ffe8b0;
+  }
+
+  .tab-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding-inline: 5px;
+    border-radius: 99px;
+    background: rgba(207, 168, 255, 0.28);
+    color: #f2e6ff;
+    font-size: 10px;
+    font-weight: 800;
   }
 
   .journal-list {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    overflow-y: auto;
-    touch-action: pan-y;
-    -webkit-overflow-scrolling: touch;
-    padding-right: 4px;
+    padding-right: 2px;
     min-height: 160px;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(246, 239, 224, 0.25) transparent;
   }
 
   .journal-empty {
@@ -269,29 +269,25 @@
     width: 100%;
     padding: 11px 12px;
     border-radius: 14px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.055);
     text-align: start;
     color: var(--text-main);
-    font-family: "Nunito", sans-serif;
-  }
-
-  .entry-card {
-    cursor: pointer;
+    font-family: var(--font-sans);
   }
 
   .entry-card.unread {
-    border-color: rgba(207, 168, 255, 0.6);
-    background: rgba(207, 168, 255, 0.09);
+    border-color: rgba(207, 168, 255, 0.65);
+    background: rgba(207, 168, 255, 0.1);
   }
 
   .quest-card.completed {
-    border-color: rgba(73, 212, 194, 0.4);
-    background: rgba(73, 212, 194, 0.07);
+    border-color: rgba(73, 212, 194, 0.45);
+    background: rgba(73, 212, 194, 0.08);
   }
 
   .locked-card {
-    opacity: 0.56;
+    opacity: 0.72;
     border-style: dashed;
   }
 
@@ -314,7 +310,7 @@
     margin: 0;
     font-size: 11px;
     font-weight: 700;
-    color: var(--amber);
+    color: #f6c46a;
     line-height: 1.3;
   }
 
@@ -322,32 +318,34 @@
     margin: 6px 0 0;
     font-size: 12px;
     line-height: 1.48;
-    color: var(--text-muted);
+    color: #e4dccb;
   }
 
-  .status-tag, .unread-badge {
-    font-size: 9px;
+  .status-tag, .unread-badge-btn {
+    font-size: 10px;
     font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    padding: 2px 7px;
+    padding: 3px 8px;
     border-radius: 99px;
     flex-shrink: 0;
   }
 
   .status-tag {
-    background: rgba(240, 168, 63, 0.2);
-    color: #ffdd8a;
+    background: rgba(240, 168, 63, 0.22);
+    color: #ffe299;
   }
 
   .status-tag.done {
-    background: rgba(73, 212, 194, 0.2);
-    color: #8cf5e5;
+    background: rgba(73, 212, 194, 0.22);
+    color: #9bf7e9;
   }
 
-  .unread-badge {
-    background: rgba(207, 168, 255, 0.25);
-    color: #e9d6ff;
+  .unread-badge-btn {
+    border: 1px solid rgba(207, 168, 255, 0.5);
+    background: rgba(207, 168, 255, 0.28);
+    color: #f2e6ff;
+    cursor: pointer;
   }
 
   .quest-steps {
@@ -374,7 +372,7 @@
   }
 
   .quest-step.done {
-    opacity: 0.65;
+    opacity: 0.72;
     text-decoration: line-through;
   }
 

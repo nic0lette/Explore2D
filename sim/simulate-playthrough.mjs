@@ -6,19 +6,20 @@
  */
 
 import { BIOME, OW_TILE, RESOURCE, STRUCTURE, SURVIVAL } from '../src/core/constants.ts';
-import { RECIPES, RECIPE_BY_ID, canAfford } from '../src/core/recipes.ts';
-import { isPassableOverworld } from '../src/core/worldGen.ts';
 import {
-  createGameState,
-  stepGame,
-  triggerAction,
   craftRecipe,
-  placeStructure,
+  createGameState,
   eatBerry,
   enterDungeonInstant,
-  exitDungeonInstant
+  exitDungeonInstant,
+  placeStructure,
+  stepGame,
+  triggerAction
 } from '../src/core/gameState.ts';
 import { isNearLitFire } from '../src/core/overworldSim.ts';
+import { canAfford, RECIPE_BY_ID } from '../src/core/recipes.ts';
+import { driveDriftCave } from './lib/bots.mjs';
+import { nextBfsStepPx } from './lib/pathfinding.mjs';
 
 const NUM_RUNS = 20;
 
@@ -78,7 +79,7 @@ function simulateRun(seed) {
   let minEnergy = state.energy;
   let campfireBuilt = false;
   const ignoredNodes = new Set();
-  let maxSteps = 22000; // ~73 minutes simulated cap
+  const maxSteps = 22000; // ~73 minutes simulated cap
 
   function record(key) {
     if (milestones[key] === undefined) {
@@ -169,47 +170,6 @@ function simulateRun(seed) {
     return { kind: 'done' };
   }
 
-  function nextBfsStepPx(targetTx, targetTy) {
-    const w = state.world.size;
-    const sx = Math.floor(state.player.x / OW_TILE);
-    const sy = Math.floor(state.player.y / OW_TILE);
-    if (sx === targetTx && sy === targetTy) return { x: (targetTx + 0.5) * OW_TILE, y: (targetTy + 0.5) * OW_TILE };
-    const start = sy * w + sx;
-    const goal = targetTy * w + targetTx;
-    const parent = new Int32Array(w * w).fill(-1);
-    const queue = [start];
-    parent[start] = start;
-    let head = 0;
-    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-    let found = false;
-    while (head < queue.length && head < 2800) {
-      const cur = queue[head++];
-      if (cur === goal) {
-        found = true;
-        break;
-      }
-      const cx = cur % w;
-      const cy = Math.floor(cur / w);
-      for (const [ox, oy] of dirs) {
-        const nx = cx + ox;
-        const ny = cy + oy;
-        if (nx < 0 || ny < 0 || nx >= w || ny >= w) continue;
-        const ni = ny * w + nx;
-        if (parent[ni] !== -1) continue;
-        const pass = isPassableOverworld(state.world.tiles[ni], state.world.bridgeTiles.has(ni), state.gear);
-        if (!pass && ni !== goal) continue;
-        parent[ni] = cur;
-        queue.push(ni);
-      }
-    }
-    if (!found) return null;
-    let step = goal;
-    while (parent[step] !== start && parent[step] !== step) {
-      step = parent[step];
-    }
-    return { x: ((step % w) + 0.5) * OW_TILE, y: (Math.floor(step / w) + 0.5) * OW_TILE };
-  }
-
   for (let step = 0; step < maxSteps; step++) {
     minWarmth = Math.min(minWarmth, state.warmth);
     minEnergy = Math.min(minEnergy, state.energy);
@@ -239,7 +199,7 @@ function simulateRun(seed) {
 
     if (goal.kind === 'warm_up') {
       const fire = state.world.structures[0];
-      const nextPt = nextBfsStepPx(fire.tx, fire.ty);
+      const nextPt = nextBfsStepPx(state, fire.tx, fire.ty);
       if (nextPt) moveToward(state, nextPt.x, nextPt.y, dt, 10);
       else moveToward(state, (fire.tx + 0.5) * OW_TILE, (fire.ty + 0.5) * OW_TILE, dt, 30);
       continue;
@@ -256,12 +216,15 @@ function simulateRun(seed) {
         stepGame(state, dt, { moveX: 0, moveY: 0 });
         continue;
       }
-      const dist = Math.hypot((node.tx + 0.5) * OW_TILE - state.player.x, (node.ty + 0.5) * OW_TILE - state.player.y);
+      const dist = Math.hypot(
+        (node.tx + 0.5) * OW_TILE - state.player.x,
+        (node.ty + 0.5) * OW_TILE - state.player.y
+      );
       if (dist <= 38) {
         triggerAction(state, [], { instantTransition: true });
         continue;
       }
-      const nextPt = nextBfsStepPx(node.tx, node.ty);
+      const nextPt = nextBfsStepPx(state, node.tx, node.ty);
       if (!nextPt) {
         ignoredNodes.add(node.id);
         continue;
@@ -287,38 +250,21 @@ function simulateRun(seed) {
         state.player.y = ey;
       }
 
-      // Enter & simulate dungeon clear time (~55s for T1, 75s T2, 95s T3, 120s T4)
+      // Enter & clear dungeon using REAL stepDriftCave() physics
       enterDungeonInstant(state, ent, []);
-      const dg = state.activeDungeon;
-      const clearSec = 45 + ent.tier * 22;
-      const ticks = Math.ceil(clearSec / 0.5);
-      for (let t = 0; t < ticks; t++) {
-        // Lightly tick survival clock underground
-        state.elapsedSec += 0.5;
-        state.timeOfDay += (0.5 * 0.45) / SURVIVAL.DAY_LENGTH_SEC;
-        if (state.timeOfDay >= 1) {
-          state.timeOfDay -= 1;
-          state.day += 1;
-        }
-        let cold = SURVIVAL.WARMTH_DRAIN_DUNGEON_BASE + (dg.tier - 1) * SURVIVAL.WARMTH_DRAIN_DUNGEON_TIER_ADD;
-        if (state.gear.cloak) cold *= SURVIVAL.CLOAK_COLD_MULT;
-        if (state.gear.lantern) cold *= SURVIVAL.LANTERN_COLD_MULT;
-        state.warmth = Math.max(0, state.warmth - cold * 0.5);
-        state.energy = Math.max(0, state.energy - SURVIVAL.ENERGY_DRAIN_DUNGEON * 0.5);
-        minWarmth = Math.min(minWarmth, state.warmth);
-        minEnergy = Math.min(minEnergy, state.energy);
+      const arch = ent.tier >= 2 && state.gear.lantern ? 'skilled' : 'active_base';
+      const caveRes = driveDriftCave(state, arch, { maxTicks: 6000 });
+      minWarmth = Math.min(minWarmth, caveRes.minWarmth);
+      minEnergy = Math.min(minEnergy, caveRes.minEnergy);
+      if (state.scene === 'dungeon' && caveRes.done) {
+        record(`tier_${ent.tier}`);
+        exitDungeonInstant(state, []);
+      } else if (state.scene === 'dungeon' && caveRes.relicClaimed) {
+        record(`tier_${ent.tier}`);
+        exitDungeonInstant(state, []);
+      } else if (state.scene === 'dungeon') {
+        exitDungeonInstant(state, []);
       }
-      // Collect relic & bonus chimes inside cavern
-      state.inventory[dg.reward] = (state.inventory[dg.reward] || 0) + dg.rewardCount;
-      for (const ch of dg.chimes) {
-        state.inventory[ch.resource] = (state.inventory[ch.resource] || 0) + ch.amount;
-      }
-      state.clearedDungeons.add(ent.id);
-      if (dg.reward === RESOURCE.SUNSTONE) {
-        state.hasSunstone = true;
-      }
-      record(`tier_${ent.tier}`);
-      exitDungeonInstant(state, []);
     }
   }
 
@@ -349,17 +295,35 @@ for (let i = 1; i <= NUM_RUNS; i++) {
 }
 
 const completedCount = results.filter((r) => r.completed).length;
-const keys = ['campfire', 'tier_1', 'lantern', 'cloak', 'tier_2', 'wall_gloves', 'tier_3', 'spring_boots', 'glider', 'tier_4', 'sunstone'];
+const keys = [
+  'campfire',
+  'tier_1',
+  'lantern',
+  'cloak',
+  'tier_2',
+  'wall_gloves',
+  'tier_3',
+  'spring_boots',
+  'glider',
+  'tier_4',
+  'sunstone'
+];
 
 console.log(`=== Autonomous Playthrough Telemetry (${NUM_RUNS} Cozy Survival runs) ===`);
-console.log(`Completed Sunstone: ${completedCount}/${NUM_RUNS} (${((completedCount / NUM_RUNS) * 100).toFixed(1)}%)`);
+console.log(
+  `Completed Sunstone: ${completedCount}/${NUM_RUNS} (${((completedCount / NUM_RUNS) * 100).toFixed(1)}%)`
+);
 console.log('\nMedian unlock time (in game days; 1 day = 4.5 min):');
 for (const k of keys) {
   const vals = results.map((r) => r.milestones[k]).filter((v) => v !== undefined);
   console.log(`  ${k.padEnd(14)} median=${median(vals) ?? 'n/a'} days  (reached ${vals.length}/${NUM_RUNS})`);
 }
-console.log(`\nMin warmth across runs:  median=${median(results.map((r) => r.minWarmth))}  lowest=${Math.min(...results.map((r) => r.minWarmth))}`);
-console.log(`Min energy across runs:  median=${median(results.map((r) => r.minEnergy))}  lowest=${Math.min(...results.map((r) => r.minEnergy))}`);
+console.log(
+  `\nMin warmth across runs:  median=${median(results.map((r) => r.minWarmth))}  lowest=${Math.min(...results.map((r) => r.minWarmth))}`
+);
+console.log(
+  `Min energy across runs:  median=${median(results.map((r) => r.minEnergy))}  lowest=${Math.min(...results.map((r) => r.minEnergy))}`
+);
 console.log(`Total rescues:           ${results.reduce((s, r) => s + r.rescues, 0)}`);
 
 if (completedCount < NUM_RUNS) {
