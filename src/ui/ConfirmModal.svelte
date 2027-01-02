@@ -34,7 +34,7 @@
       <p id="confirm-body" class="map-stats">{dialog.body}</p>
       <div class="settings-actions">
         <button id="btn-confirm-ok" class="btn-primary" type="button" onclick={() => controller.confirmModalOk()}>
-          {i18n.t('confirm.startNewWorld')}
+          {dialog.confirmLabel}
         </button>
         <button id="btn-confirm-cancel" class="btn-secondary" type="button" onclick={() => controller.closeAllModals()}>
           {i18n.t('common.cancel')}

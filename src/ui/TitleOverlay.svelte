@@ -1,5 +1,7 @@
 <script lang="ts">
   import { fade } from 'svelte/transition';
+  import { ISLAND_DEFS } from '../core/islands.ts';
+  import type { SaveSlotId } from '../core/types.ts';
   import type { GameController } from '../app/gameController.ts';
   import { i18n } from '../i18n/store.svelte.ts';
 
@@ -9,6 +11,36 @@
 
   let { controller }: Props = $props();
   const ui = $derived(controller.ui);
+
+  function slotNum(id: SaveSlotId): number {
+    return Number(id.split('-')[1]) || 1;
+  }
+
+  const slotRows = $derived(
+    ui.saveSlots.map((entry) => {
+      const num = slotNum(entry.slotId);
+      const meta = entry.meta;
+      return {
+        slotId: entry.slotId,
+        num,
+        isSelected: entry.slotId === ui.activeSlotId,
+        meta,
+        title: i18n.t('slots.label', { num }),
+        metaText: meta
+          ? i18n.t('slots.meta', {
+              day: i18n.formatNumber(meta.day),
+              island: i18n.tKey(ISLAND_DEFS[meta.islandId]?.shortNameKey || 'island.fallbackShort')
+            })
+          : '',
+        deleteAria: i18n.t('slots.deleteAria', { num })
+      };
+    })
+  );
+
+  const activeSlot = $derived(
+    slotRows.find((r) => r.slotId === ui.activeSlotId) ?? slotRows[0] ?? null
+  );
+  const activeSlotMeta = $derived(activeSlot?.meta ?? null);
 </script>
 
 <section id="title-overlay" class="overlay" transition:fade={{ duration: 180 }}>
@@ -18,13 +50,54 @@
       {i18n.t('title.subtitle')}
     </p>
 
+    <div class="slots-section">
+      <div class="slots-heading">{i18n.t('slots.heading')}</div>
+      <div class="slots-grid" role="radiogroup" aria-label={i18n.t('slots.heading')}>
+        {#each slotRows as row (row.slotId)}
+          <div class={['slot-card', { selected: row.isSelected, occupied: Boolean(row.meta) }]}>
+            <button
+              id="btn-select-{row.slotId}"
+              class="slot-main"
+              type="button"
+              role="radio"
+              aria-checked={row.isSelected}
+              onclick={() => controller.selectSaveSlot(row.slotId)}
+            >
+              <span class="slot-title">{row.title}</span>
+              {#if row.meta}
+                <span class="slot-meta">{row.metaText}</span>
+                <span class="slot-seed">{row.meta.seed}</span>
+              {:else}
+                <span class="slot-empty">{i18n.t('slots.empty')}</span>
+              {/if}
+            </button>
+            {#if row.meta}
+              <button
+                id="btn-delete-{row.slotId}"
+                class="slot-delete"
+                type="button"
+                aria-label={row.deleteAria}
+                title={row.deleteAria}
+                onclick={() => controller.requestDeleteSlot(row.slotId)}
+              >×</button>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    </div>
+
     <div class="title-actions">
-      {#if ui.savedMeta}
-        <button id="btn-continue" class="btn-primary" type="button" onclick={() => controller.continueJourney()}>
-          {i18n.t('title.continue', { day: i18n.formatNumber(ui.savedMeta.day), seed: ui.savedMeta.seed })}
+      {#if activeSlot && activeSlotMeta}
+        <button id="btn-continue" class="btn-primary" type="button" onclick={() => controller.continueSlot(activeSlot.slotId)}>
+          {i18n.t('slots.continue', { num: activeSlot.num, day: i18n.formatNumber(activeSlotMeta.day) })}
         </button>
       {/if}
-      <button id="btn-play-cozy" class="btn-primary" type="button" onclick={() => controller.startGame('cozy')}>
+      <button
+        id="btn-play-cozy"
+        class={activeSlotMeta ? 'btn-secondary' : 'btn-primary'}
+        type="button"
+        onclick={() => controller.startGame('cozy')}
+      >
         {i18n.t('title.playCozy')}
       </button>
       <button id="btn-play-explorer" class="btn-secondary" type="button" onclick={() => controller.startGame('explorer')}>
@@ -58,17 +131,18 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 20px;
+    padding: 16px;
     background: radial-gradient(circle at center, rgba(22, 30, 24, 0.25), rgba(16, 22, 18, 0.62));
     z-index: 50;
+    overflow-y: auto;
   }
 
   .title-card {
-    width: min(410px, 100%);
+    width: min(420px, 100%);
     background: var(--panel-strong);
     border: 1px solid var(--panel-border);
     border-radius: 24px;
-    padding: 28px 24px 22px;
+    padding: 24px 22px 20px;
     text-align: center;
     box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
     backdrop-filter: blur(10px);
@@ -76,25 +150,134 @@
 
   .title-card h1 {
     font-family: "Fraunces", Georgia, ui-serif, serif;
-    font-size: 38px;
+    font-size: 36px;
     line-height: 1.05;
-    margin: 0 0 10px;
+    margin: 0 0 8px;
     letter-spacing: -0.02em;
     color: #fff6e2;
   }
 
   .subtitle {
-    margin: 0 0 20px;
-    font-size: 14px;
-    line-height: 1.48;
+    margin: 0 0 14px;
+    font-size: 13px;
+    line-height: 1.44;
     color: var(--text-muted);
+  }
+
+  .slots-section {
+    margin-bottom: 14px;
+    text-align: start;
+  }
+
+  .slots-heading {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--amber);
+    margin-bottom: 6px;
+  }
+
+  .slots-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .slot-card {
+    position: relative;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.04);
+    transition: border-color 140ms ease, background 140ms ease;
+    min-width: 0;
+  }
+
+  .slot-card.selected {
+    border-color: rgba(240, 168, 63, 0.85);
+    background: rgba(240, 168, 63, 0.12);
+    box-shadow: 0 0 0 1px rgba(240, 168, 63, 0.35);
+  }
+
+  .slot-main {
+    width: 100%;
+    height: 100%;
+    padding: 8px 7px;
+    border: none;
+    background: transparent;
+    color: var(--text-main);
+    font-family: "Nunito", sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    text-align: start;
+    cursor: pointer;
+    min-width: 0;
+  }
+
+  .slot-title {
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--text-main);
+    padding-inline-end: 16px;
+  }
+
+  .slot-meta {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--teal);
+    line-height: 1.2;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .slot-seed {
+    font-size: 9px;
+    color: var(--text-muted);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .slot-empty {
+    font-size: 10px;
+    font-weight: 700;
+    color: rgba(201, 192, 171, 0.6);
+  }
+
+  .slot-delete {
+    position: absolute;
+    top: 3px;
+    inset-inline-end: 3px;
+    width: 20px;
+    height: 20px;
+    border: none;
+    border-radius: 99px;
+    background: rgba(229, 106, 106, 0.22);
+    color: #ffb8b8;
+    font-size: 13px;
+    line-height: 1;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .slot-delete:hover {
+    background: rgba(229, 106, 106, 0.42);
+    color: #fff;
   }
 
   .title-actions {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    margin-bottom: 18px;
+    gap: 8px;
+    margin-bottom: 14px;
   }
 
   .seed-row {

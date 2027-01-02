@@ -141,6 +141,11 @@
       </div>
 
       <div class="setting-row">
+        <span>{i18n.t('settings.activeSlot')}</span>
+        <code id="settings-slot">{i18n.t('slots.label', { num: Number(ui.activeSlotId.split('-')[1]) || 1 })}</code>
+      </div>
+
+      <div class="setting-row">
         <span>{i18n.t('settings.currentSeed')}</span>
         <code id="settings-seed">{ui.seed}</code>
       </div>

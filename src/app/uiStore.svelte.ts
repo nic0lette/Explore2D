@@ -10,12 +10,13 @@ import type {
   IslandId,
   NextHearthUpgrade,
   ResourceId,
+  SaveSlotId,
   SceneKind,
   TouchConfig
 } from '../core/types.ts';
 import { t } from '../i18n/core.ts';
 import { DEFAULT_TOUCH_CONFIG } from '../input/inputManager.ts';
-import type { SavedMeta } from './persistence.ts';
+import type { SavedSlotMeta, SaveSlotEntry } from './persistence.ts';
 import type { VictoryData } from './feedback.ts';
 
 export type ModalId = 'craft' | 'map' | 'settings' | 'victory' | 'confirm';
@@ -23,6 +24,7 @@ export type ModalId = 'craft' | 'map' | 'settings' | 'victory' | 'confirm';
 export interface ConfirmDialogState {
   title: string;
   body: string;
+  confirmLabel: string;
   onConfirm: () => void;
 }
 
@@ -72,13 +74,22 @@ export interface MapData {
   statsText: string;
 }
 
-export function createUiStore(initialSeed: string, initialSavedMeta: SavedMeta | null, initialTouchConfig: TouchConfig, initialMuted: boolean) {
+export function createUiStore(
+  initialSeed: string,
+  initialActiveSlot: SaveSlotId,
+  initialSaveSlots: SaveSlotEntry[],
+  initialTouchConfig: TouchConfig,
+  initialMuted: boolean
+) {
+  const initialMeta = initialSaveSlots.find((s) => s.slotId === initialActiveSlot)?.meta ?? null;
   let isTitle = $state(true);
   let scene = $state<SceneKind>('overworld');
-  let mode = $state<GameMode>(initialSavedMeta?.mode || 'cozy');
+  let mode = $state<GameMode>(initialMeta?.mode || 'cozy');
   let seed = $state(initialSeed);
   let seedInput = $state(initialSeed);
-  let savedMeta = $state<SavedMeta | null>(initialSavedMeta);
+  let activeSlotId = $state<SaveSlotId>(initialActiveSlot);
+  let saveSlots = $state<SaveSlotEntry[]>(initialSaveSlots);
+  let savedMeta = $state<SavedSlotMeta | null>(initialMeta);
   let appVersion = $state('—');
   let muted = $state(initialMuted);
   let canInstallPwa = $state(false);
@@ -162,8 +173,14 @@ export function createUiStore(initialSeed: string, initialSavedMeta: SavedMeta |
     get seedInput() { return seedInput; },
     set seedInput(v: string) { seedInput = v; },
 
+    get activeSlotId() { return activeSlotId; },
+    set activeSlotId(v: SaveSlotId) { activeSlotId = v; },
+
+    get saveSlots() { return saveSlots; },
+    set saveSlots(v: SaveSlotEntry[]) { saveSlots = v; },
+
     get savedMeta() { return savedMeta; },
-    set savedMeta(v: SavedMeta | null) { savedMeta = v; },
+    set savedMeta(v: SavedSlotMeta | null) { savedMeta = v; },
 
     get appVersion() { return appVersion; },
     set appVersion(v: string) { appVersion = v; },

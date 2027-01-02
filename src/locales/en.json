@@ -243,6 +243,7 @@
   "settings.bounceNormal": "{ms} ms · Normal",
   "settings.bounceRelaxed": "{ms} ms · Relaxed",
   "settings.currentSeed": "Current Seed",
+  "settings.activeSlot": "Save Slot",
   "settings.version": "Version",
   "settings.installApp": "Install App",
   "settings.copyShareLink": "Copy Share Link",
@@ -257,10 +258,21 @@
   "victory.keepExploring": "Keep Exploring",
   "victory.newWorld": "New World",
 
-  "confirm.aria": "Confirm New World",
+  "slots.heading": "Journeys",
+  "slots.label": "Slot {num}",
+  "slots.empty": "Empty",
+  "slots.meta": "Day {day} · {island}",
+  "slots.continue": "Continue Slot {num} · Day {day}",
+  "slots.deleteAria": "Delete Slot {num}",
+
+  "confirm.aria": "Confirm Action",
   "confirm.newWorldTitle": "Start a New World?",
   "confirm.newWorldBody": "Your current Day {day} ({seed}) journey will be replaced.",
+  "confirm.overwriteSlotBody": "Slot {num} currently holds Day {day} ({seed}) and will be replaced.",
   "confirm.startNewWorld": "Start New World",
+  "confirm.deleteSlotTitle": "Delete Save Slot?",
+  "confirm.deleteSlotBody": "Delete Slot {num} (Day {day} · {seed})? This cannot be undone.",
+  "confirm.deleteSlotBtn": "Delete Save",
 
   "toast.weather.sunbeam": "Sunbeam Morning · 2× Gather in light!",
   "toast.weather.breeze": "Breeze Gust · Faster tailwind dashes!",
@@ -288,6 +300,7 @@
   "toast.shareCopied": "Share link copied!",
   "toast.shareFallback": "Seed: {seed}",
   "toast.newWorldCreated": "New world: {seed}",
+  "toast.slotDeleted": "Deleted Slot {num}",
 
   "callout.gather": "+{amount} {resource}{tag}",
   "callout.hop": "Hop!",

@@ -56,6 +56,27 @@ export type ClimateType = 'temperate' | 'hot' | 'cold';
 
 export type GameMode = 'cozy' | 'explorer';
 
+export type SaveSlotId = 'slot-1' | 'slot-2' | 'slot-3';
+
+export type StoryFlagValue = boolean | number | string;
+
+export type QuestStatus = 'active' | 'completed';
+
+export interface StoryQuestState {
+  id: string;
+  status: QuestStatus;
+  stepIndex: number;
+  completedAtDay?: number;
+}
+
+export interface StoryState {
+  flags: Record<string, StoryFlagValue>;
+  quests: Record<string, StoryQuestState>;
+  discoveredEntries: string[];
+  readEntries: string[];
+  seenDialogues: string[];
+}
+
 export type SceneKind = 'overworld' | 'dungeon';
 
 export type DayPhase = 'day' | 'dusk' | 'night';
@@ -620,6 +641,7 @@ export interface GameState {
   stats: GameStats;
   transition: TransitionState;
   nextEntityId: number;
+  story: StoryState;
   paused: boolean;
 }
 

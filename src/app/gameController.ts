@@ -29,7 +29,7 @@ import {
 } from '../core/gameState.ts';
 import { ISLAND_ORDER, ISLAND_DEFS } from '../core/islands.ts';
 import { getBiomeAt, getDayPhase, isNearLitFire } from '../core/overworldSim.ts';
-import type { GameEvent, GameMode, GameState, IslandId, ResourceId, TouchConfig } from '../core/types.ts';
+import type { GameEvent, GameMode, GameState, IslandId, ResourceId, SaveSlotId, TouchConfig } from '../core/types.ts';
 import { createParticleSystem } from '../render/particles.ts';
 import { createOverworldRenderer } from '../render/overworldRenderer.ts';
 import { createDriftRenderer } from '../render/driftRenderer.ts';
@@ -41,16 +41,20 @@ import {
   type InputManager
 } from '../input/inputManager.ts';
 import {
+  deleteSaveSlot,
   fetchAppVersion,
+  getActiveSlotId,
   getHashSeed,
   getShareUrl,
+  listSaveSlots,
   loadMuted,
-  loadSavedGame,
+  loadSaveSlot,
   loadTouchConfig,
-  readSavedMeta,
-  saveGameState,
+  readSlotMeta,
+  saveGameToSlot,
   saveMuted,
   saveTouchConfig,
+  setActiveSlotId,
   setHashSeed
 } from './persistence.ts';
 import { handleGameEvents } from './feedback.ts';
@@ -107,7 +111,10 @@ export interface GameController {
   mount: (refs: MountRefs) => () => void;
   setSeedInput: (val: string) => void;
   rollSeed: () => void;
+  selectSaveSlot: (slotId: SaveSlotId) => void;
+  continueSlot: (slotId?: SaveSlotId) => void;
   continueJourney: () => void;
+  requestDeleteSlot: (slotId: SaveSlotId) => void;
   startGame: (mode: GameMode) => void;
   eatBerry: () => void;
   confirmPlace: () => void;
@@ -133,12 +140,24 @@ export interface GameController {
 }
 
 export function createGameController(): GameController {
-  const savedMeta = readSavedMeta();
+  const initialSlots = listSaveSlots();
+  let activeSlotId: SaveSlotId = getActiveSlotId();
+  const curSlotMeta = initialSlots.find((s) => s.slotId === activeSlotId)?.meta ?? null;
+  if (!curSlotMeta) {
+    const newest = initialSlots
+      .filter((s) => s.meta !== null)
+      .sort((a, b) => (b.meta?.savedAt || 0) - (a.meta?.savedAt || 0))[0];
+    if (newest) {
+      activeSlotId = newest.slotId;
+      setActiveSlotId(activeSlotId);
+    }
+  }
+  const savedMeta = initialSlots.find((s) => s.slotId === activeSlotId)?.meta ?? null;
   const initialSeed = getHashSeed() || savedMeta?.seed || makeSeedString();
   const initialTouchConfig = loadTouchConfig();
   const initialMuted = loadMuted();
 
-  const ui = createUiStore(initialSeed, savedMeta, initialTouchConfig, initialMuted);
+  const ui = createUiStore(initialSeed, activeSlotId, initialSlots, initialTouchConfig, initialMuted);
 
   const particles = createParticleSystem();
   const owRenderer = createOverworldRenderer();
@@ -174,10 +193,16 @@ export function createGameController(): GameController {
   let lastHudScene = '';
   let lastInvKey = '';
 
+  function refreshSaveSlots(): void {
+    const slots = listSaveSlots();
+    ui.saveSlots = slots;
+    ui.savedMeta = slots.find((s) => s.slotId === activeSlotId)?.meta ?? null;
+  }
+
   function saveGame(): void {
     if (ui.isTitle) return;
-    saveGameState(state);
-    ui.savedMeta = readSavedMeta();
+    saveGameToSlot(activeSlotId, state);
+    refreshSaveSlots();
   }
 
   function showToast(msg: string, duration = 2.4): void {
@@ -478,8 +503,12 @@ export function createGameController(): GameController {
     }
   }
 
+  function slotNumber(slotId: SaveSlotId): number {
+    return Number(slotId.split('-')[1]) || 1;
+  }
+
   function confirmOverwriteIfSaved(onProceed: () => void): void {
-    const meta = readSavedMeta();
+    const meta = readSlotMeta(activeSlotId);
     if (!meta) {
       onProceed();
       return;
@@ -487,7 +516,12 @@ export function createGameController(): GameController {
     closeAllModals();
     ui.confirmDialog = {
       title: t('confirm.newWorldTitle'),
-      body: t('confirm.newWorldBody', { day: formatNumber(meta.day), seed: meta.seed }),
+      body: t('confirm.overwriteSlotBody', {
+        num: slotNumber(activeSlotId),
+        day: formatNumber(meta.day),
+        seed: meta.seed
+      }),
+      confirmLabel: t('confirm.startNewWorld'),
       onConfirm: onProceed
     };
     ui.modalStack = ['confirm'];
@@ -815,14 +849,60 @@ export function createGameController(): GameController {
       state = createGameState({ seed: next, mode: 'cozy' });
       ui.seed = state.seed;
     },
-    continueJourney: () => {
+    selectSaveSlot: (slotId: SaveSlotId) => {
+      activeSlotId = slotId;
+      ui.activeSlotId = slotId;
+      setActiveSlotId(slotId);
+      const meta = readSlotMeta(slotId);
+      ui.savedMeta = meta;
+      if (meta) {
+        ui.seedInput = meta.seed;
+        ui.seed = meta.seed;
+      }
+    },
+    continueSlot: (slotId?: SaveSlotId) => {
       audio.unlock();
-      const loaded = loadSavedGame();
+      const target = slotId ?? activeSlotId;
+      activeSlotId = target;
+      ui.activeSlotId = target;
+      setActiveSlotId(target);
+      const loaded = loadSaveSlot(target);
       if (loaded) {
         enterGame(loaded);
         return;
       }
       enterGame(createGameState({ seed: ui.seedInput.trim() || makeSeedString(), mode: 'cozy' }));
+    },
+    continueJourney: () => {
+      audio.unlock();
+      const loaded = loadSaveSlot(activeSlotId);
+      if (loaded) {
+        enterGame(loaded);
+        return;
+      }
+      enterGame(createGameState({ seed: ui.seedInput.trim() || makeSeedString(), mode: 'cozy' }));
+    },
+    requestDeleteSlot: (slotId: SaveSlotId) => {
+      const meta = readSlotMeta(slotId);
+      if (!meta) return;
+      const num = slotNumber(slotId);
+      closeAllModals();
+      ui.confirmDialog = {
+        title: t('confirm.deleteSlotTitle'),
+        body: t('confirm.deleteSlotBody', {
+          num,
+          day: formatNumber(meta.day),
+          seed: meta.seed
+        }),
+        confirmLabel: t('confirm.deleteSlotBtn'),
+        onConfirm: () => {
+          deleteSaveSlot(slotId);
+          refreshSaveSlots();
+          showToast(t('toast.slotDeleted', { num }), 2.2);
+        }
+      };
+      ui.modalStack = ['confirm'];
+      state.paused = true;
     },
     startGame: (mode: GameMode) => {
       audio.unlock();
@@ -939,7 +1019,7 @@ export function createGameController(): GameController {
       saveGame();
       closeAllModals();
       ui.isTitle = true;
-      ui.savedMeta = readSavedMeta();
+      refreshSaveSlots();
     },
     toggleMute: () => {
       const nextMuted = audio.toggleMute();

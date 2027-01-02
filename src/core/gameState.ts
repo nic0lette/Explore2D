@@ -25,6 +25,12 @@ import {
   gatherNode
 } from './overworldSim.ts';
 import { generateDriftCave, stepDriftCave } from './driftDungeon.ts';
+import {
+  CURRENT_SAVE_VERSION,
+  createEmptyStoryState,
+  migrateSavePayload,
+  sanitizeStoryState
+} from './saveMigrations.ts';
 import type {
   ActionResult,
   DungeonEntrance,
@@ -92,7 +98,7 @@ export function createGameState({
   unlockedIslands.add(world.islandId || islandId);
 
   const state: GameState = {
-    version: 1,
+    version: CURRENT_SAVE_VERSION,
     seed: world.seed,
     currentIslandId: world.islandId || 'hearth_isle',
     unlockedIslands,
@@ -197,6 +203,7 @@ export function createGameState({
     },
     transition: { active: false, phase: 'idle', alpha: 0, onMid: null },
     nextEntityId: 1,
+    story: createEmptyStoryState(),
     paused: false
   };
 
@@ -664,7 +671,8 @@ export function serializeState(state: GameState): string {
   const curDelta = snapshotIslandDelta(state.world);
   const islandDeltas = { ...(state.islandDeltas || {}), [state.currentIslandId || 'hearth_isle']: curDelta };
   return JSON.stringify({
-    version: 1,
+    version: CURRENT_SAVE_VERSION,
+    savedAt: Date.now(),
     seed: state.seed,
     worldSize: state.world.size,
     currentIslandId: state.currentIslandId || 'hearth_isle',
@@ -694,6 +702,7 @@ export function serializeState(state: GameState): string {
     gear: state.gear,
     clearedDungeons: Array.from(state.clearedDungeons),
     nextEntityId: state.nextEntityId || 1,
+    story: state.story || createEmptyStoryState(),
     stats: state.stats
   });
 }
@@ -701,8 +710,9 @@ export function serializeState(state: GameState): string {
 export function deserializeState(rawJson: string | null): GameState | null {
   if (!rawJson) return null;
   try {
-    const data = JSON.parse(rawJson) as Record<string, unknown>;
-    if (!data || data.version !== 1 || typeof data.seed !== 'string' || !data.seed) return null;
+    const parsed = JSON.parse(rawJson) as unknown;
+    const data = migrateSavePayload(parsed);
+    if (!data || typeof data.seed !== 'string' || !data.seed) return null;
     const rawIslandId = data.currentIslandId;
     const islandId: IslandId =
       typeof rawIslandId === 'string' && rawIslandId in ISLAND_DEFS
@@ -839,6 +849,7 @@ export function deserializeState(rawJson: string | null): GameState | null {
       };
     }
 
+    state.story = sanitizeStoryState(data.story);
     if (data.stats && typeof data.stats === 'object') {
       state.stats = { ...state.stats, ...(data.stats as Partial<GameState['stats']>) };
     }
