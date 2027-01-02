@@ -5,7 +5,7 @@
 
 import { BIOME, RESOURCE } from './constants.ts';
 import { mulberry32, randRange } from './prng.ts';
-import { createEmptyStoryState } from './saveMigrations.ts';
+import { createEmptyStoryState } from './saveSchema.ts';
 import { bfsReachable, inBounds, tileIndex } from './worldGen.ts';
 import { finalizeNodeMap, removeNodesNear } from './worldGenHelpers.ts';
 import {

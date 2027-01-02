@@ -6,7 +6,7 @@ import {
 } from '../src/core/gameState.ts';
 import { generateIsland, ISLAND_ORDER } from '../src/core/islands.ts';
 import { bfsReachable, tileIndex } from '../src/core/worldGen.ts';
-import { CURRENT_SAVE_VERSION, migrateSavePayload } from '../src/core/saveMigrations.ts';
+import { SAVE_VERSION, parseSavePayload } from '../src/core/saveSchema.ts';
 import {
   advanceDialogueSession,
   getAvailableChoices,
@@ -26,30 +26,28 @@ function test(name, fn) {
   passed++;
 }
 
-console.log('Running story, NPC, journal & v2 save migration tests...');
+console.log('Running story, NPC, journal & save schema tests...');
 
-test('migrateSavePayload upgrades v1 saves cleanly and rejects invalid/future versions', () => {
-  const legacyV1 = {
-    version: 1,
-    seed: 'legacy-hearth-42',
-    mode: 'cozy',
-    caveStyle: 'dig',
-    day: 4,
-    discoveredArr: [10, 20, 30],
-    placedStructures: [{ id: 'cf-1', type: 'campfire', tx: 46, ty: 46, placedAt: 12 }]
-  };
-  const migrated = migrateSavePayload(legacyV1);
-  assert.ok(migrated, 'Expected v1 payload to migrate');
-  assert.equal(migrated.version, CURRENT_SAVE_VERSION);
-  assert.equal(migrated.caveStyle, 'drift');
-  assert.ok(migrated.islandDeltas?.hearth_isle, 'Expected legacy top-level fields moved into islandDeltas.hearth_isle');
-  assert.deepEqual(migrated.islandDeltas.hearth_isle.discoveredArr, [10, 20, 30]);
-  assert.deepEqual(migrated.story.discoveredEntries, []);
+test('parseSavePayload enforces SAVE_VERSION and defaults missing additive story fields', () => {
+  const valid = { version: SAVE_VERSION, seed: 'proto-hearth-42', mode: 'cozy', day: 2 };
+  const parsed = parseSavePayload(valid);
+  assert.ok(parsed, 'Expected current SAVE_VERSION payload to pass');
+  assert.equal(parsed.version, 1);
 
-  assert.equal(migrateSavePayload({ version: 99, seed: 'future-save' }), null, 'Future versions must be rejected');
-  assert.equal(migrateSavePayload({ version: 0, seed: 'zero-save' }), null, 'Version 0 must be rejected');
-  assert.equal(migrateSavePayload({ version: 2, seed: '' }), null, 'Empty seed must be rejected');
-  assert.equal(migrateSavePayload(null), null, 'Null must be rejected');
+  assert.equal(parseSavePayload({ version: 99, seed: 'future-save' }), null, 'Future versions must be rejected');
+  assert.equal(parseSavePayload({ version: 2, seed: 'other-version' }), null, 'Mismatched versions must be rejected');
+  assert.equal(parseSavePayload({ version: 0, seed: 'zero-save' }), null, 'Version 0 must be rejected');
+  assert.equal(parseSavePayload({ version: SAVE_VERSION, seed: '' }), null, 'Empty seed must be rejected');
+  assert.equal(parseSavePayload(null), null, 'Null must be rejected');
+
+  // Additive missing story field defaults cleanly to an empty StoryState
+  const restored = deserializeState(JSON.stringify(valid));
+  assert.ok(restored, 'Expected save without story field to load cleanly');
+  assert.deepEqual(restored.story.flags, {});
+  assert.deepEqual(restored.story.quests, {});
+  assert.deepEqual(restored.story.discoveredEntries, []);
+  assert.deepEqual(restored.story.readEntries, []);
+  assert.deepEqual(restored.story.seenDialogues, []);
 });
 
 test('NPCs and Lore POIs generate deterministically, reachably, and without overlaps across 20 seeds', () => {
@@ -161,7 +159,7 @@ test('Story progress syncs automatically from game events and round-trips throug
   // Serialize & restore preserves full story state
   const raw = serializeState(state);
   const parsed = JSON.parse(raw);
-  assert.equal(parsed.version, CURRENT_SAVE_VERSION);
+  assert.equal(parsed.version, SAVE_VERSION);
   const restored = deserializeState(raw);
   assert.ok(restored);
   assert.deepEqual(restored.story.flags, state.story.flags);
@@ -172,4 +170,4 @@ test('Story progress syncs automatically from game events and round-trips throug
   assert.equal(getUnreadJournalCount(restored), 0);
 });
 
-console.log(`\nAll ${passed} story & save migration tests passed!`);
+console.log(`\nAll ${passed} story & save schema tests passed!`);

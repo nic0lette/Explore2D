@@ -1,12 +1,12 @@
 /**
- * Versioned save payload migration pipeline and story-state sanitization.
- * Keeps legacy v1 saves upgrading cleanly to v2 while guarding against
- * corrupted or unsupported future save versions.
+ * Save schema constants and lightweight defensive sanitization for prototype saves.
+ * During prototyping, keep SAVE_VERSION = 1 and bump only on breaking changes;
+ * production can switch to a clean storage prefix starting at version 1.
  */
 
 import type { QuestStatus, SaveSlotId, StoryFlagValue, StoryQuestState, StoryState } from './types.ts';
 
-export const CURRENT_SAVE_VERSION = 2;
+export const SAVE_VERSION = 1;
 
 export const SAVE_SLOTS: readonly SaveSlotId[] = ['slot-1', 'slot-2', 'slot-3'];
 
@@ -69,47 +69,10 @@ export function sanitizeStoryState(raw: unknown): StoryState {
   };
 }
 
-export function migrateSavePayload(raw: unknown): Record<string, unknown> | null {
+export function parseSavePayload(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const input = raw as Record<string, unknown>;
-  if (typeof input.seed !== 'string' || !input.seed.trim()) return null;
-
-  const version = Number(input.version);
-  if (!Number.isInteger(version) || version < 1 || version > CURRENT_SAVE_VERSION) {
-    return null;
-  }
-
-  const data: Record<string, unknown> = { ...input };
-
-  if (version === 1) {
-    data.caveStyle = 'drift';
-    const currentIslandId =
-      typeof data.currentIslandId === 'string' && data.currentIslandId
-        ? data.currentIslandId
-        : 'hearth_isle';
-
-    if (!data.islandDeltas || typeof data.islandDeltas !== 'object' || Array.isArray(data.islandDeltas)) {
-      const legacyDelta: Record<string, unknown> = {};
-      if (Array.isArray(data.placedStructures)) legacyDelta.placedStructures = data.placedStructures;
-      if (Array.isArray(data.bridgeTiles)) legacyDelta.bridgeTiles = data.bridgeTiles;
-      if (Array.isArray(data.droppedSatchels)) legacyDelta.droppedSatchels = data.droppedSatchels;
-      if (typeof data.discoveredB64 === 'string') legacyDelta.discoveredB64 = data.discoveredB64;
-      if (Array.isArray(data.discoveredArr)) legacyDelta.discoveredArr = data.discoveredArr;
-      data.islandDeltas =
-        Object.keys(legacyDelta).length > 0 ? { [currentIslandId]: legacyDelta } : {};
-    }
-
-    data.story = sanitizeStoryState(data.story);
-    const savedAt = Number(data.savedAt);
-    data.savedAt = Number.isFinite(savedAt) && savedAt > 0 ? savedAt : Date.now();
-    data.version = 2;
-  } else {
-    data.story = sanitizeStoryState(data.story);
-    const savedAt = Number(data.savedAt);
-    if (!Number.isFinite(savedAt) || savedAt <= 0) {
-      data.savedAt = Date.now();
-    }
-  }
-
+  const data = raw as Record<string, unknown>;
+  if (data.version !== SAVE_VERSION) return null;
+  if (typeof data.seed !== 'string' || !data.seed.trim()) return null;
   return data;
 }

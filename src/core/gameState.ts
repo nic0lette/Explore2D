@@ -26,11 +26,11 @@ import {
 } from './overworldSim.ts';
 import { generateDriftCave, stepDriftCave } from './driftDungeon.ts';
 import {
-  CURRENT_SAVE_VERSION,
+  SAVE_VERSION,
   createEmptyStoryState,
-  migrateSavePayload,
+  parseSavePayload,
   sanitizeStoryState
-} from './saveMigrations.ts';
+} from './saveSchema.ts';
 import { syncStoryProgressFromEvents } from './storyEngine.ts';
 import type {
   ActionResult,
@@ -99,7 +99,7 @@ export function createGameState({
   unlockedIslands.add(world.islandId || islandId);
 
   const state: GameState = {
-    version: CURRENT_SAVE_VERSION,
+    version: SAVE_VERSION,
     seed: world.seed,
     currentIslandId: world.islandId || 'hearth_isle',
     unlockedIslands,
@@ -237,10 +237,6 @@ function applyIslandDelta(state: GameState, world: WorldState, delta: IslandDelt
     }
     if (typeof delta.discoveredB64 === 'string') {
       decodeBitsetBase64(delta.discoveredB64, world.discovered);
-    } else if (Array.isArray(delta.discoveredArr)) {
-      for (const i of delta.discoveredArr) {
-        if (i >= 0 && i < world.discovered.length) world.discovered[i] = 1;
-      }
     }
   }
   if (state.solvedShrines && world.shrines) {
@@ -709,7 +705,7 @@ export function serializeState(state: GameState): string {
   const curDelta = snapshotIslandDelta(state.world);
   const islandDeltas = { ...(state.islandDeltas || {}), [state.currentIslandId || 'hearth_isle']: curDelta };
   return JSON.stringify({
-    version: CURRENT_SAVE_VERSION,
+    version: SAVE_VERSION,
     savedAt: Date.now(),
     seed: state.seed,
     worldSize: state.world.size,
@@ -749,7 +745,7 @@ export function deserializeState(rawJson: string | null): GameState | null {
   if (!rawJson) return null;
   try {
     const parsed = JSON.parse(rawJson) as unknown;
-    const data = migrateSavePayload(parsed);
+    const data = parseSavePayload(parsed);
     if (!data || typeof data.seed !== 'string' || !data.seed) return null;
     const rawIslandId = data.currentIslandId;
     const islandId: IslandId =
@@ -816,14 +812,7 @@ export function deserializeState(rawJson: string | null): GameState | null {
       state.clearedDungeons = new Set(data.clearedDungeons.filter((x): x is string => typeof x === 'string'));
     }
 
-    const delta: IslandDelta = state.islandDeltas[islandId] || {
-      placedStructures: data.placedStructures as IslandDelta['placedStructures'],
-      bridgeTiles: data.bridgeTiles as IslandDelta['bridgeTiles'],
-      droppedSatchels: data.droppedSatchels as IslandDelta['droppedSatchels'],
-      discoveredB64: data.discoveredB64 as IslandDelta['discoveredB64'],
-      discoveredArr: data.discoveredArr as IslandDelta['discoveredArr']
-    };
-    applyIslandDelta(state, state.world, delta);
+    applyIslandDelta(state, state.world, state.islandDeltas[islandId]);
 
     let maxEntityNum = 0;
     const scanIds = (items: unknown): void => {

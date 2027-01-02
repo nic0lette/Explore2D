@@ -313,14 +313,9 @@ test('serializeState and deserializeState preserve progress accurately across re
   assert.equal(restored.world.discovered[123], 1);
   assert.equal(restored.world.mapFullDirty, true);
 
-  // Older saves referencing archived cave styles and legacy discoveredArr migrate cleanly
-  const legacyObj = { ...parsed, caveStyle: 'dig', discoveredArr: [77, 199] };
-  delete legacyObj.discoveredB64;
-  delete legacyObj.islandDeltas;
-  const migrated = deserializeState(JSON.stringify(legacyObj));
-  assert.equal(migrated.caveStyle, 'drift');
-  assert.equal(migrated.world.discovered[77], 1);
-  assert.equal(migrated.world.discovered[199], 1);
+  // Mismatched save versions are discarded cleanly
+  assert.equal(deserializeState(JSON.stringify({ ...parsed, version: 99 })), null, 'Future save versions should be rejected');
+  assert.equal(deserializeState(JSON.stringify({ ...parsed, version: 0 })), null, 'Version 0 saves should be rejected');
 });
 
 test('depletedNodes tracks gathered nodes and regrows them cleanly', () => {

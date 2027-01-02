@@ -1,24 +1,22 @@
 /**
- * Multi-slot local storage persistence with guarded one-time legacy v1 save
- * migration, URL seed hash helpers, and manifest version loader.
+ * Multi-slot local storage persistence under a prototype-namespaced key prefix
+ * so production can launch later with a clean v1 save namespace.
  */
 
 import { deserializeState, serializeState } from '../core/gameState.ts';
 import { ISLAND_DEFS } from '../core/islands.ts';
-import { SAVE_SLOTS, migrateSavePayload, sanitizeStoryState } from '../core/saveMigrations.ts';
+import { SAVE_SLOTS, parseSavePayload, sanitizeStoryState } from '../core/saveSchema.ts';
 import type { GameMode, GameState, IslandId, SaveSlotId, TouchConfig } from '../core/types.ts';
 import { DEFAULT_TOUCH_CONFIG, normalizeTouchConfig } from '../input/inputManager.ts';
 
-const LEGACY_SAVE_KEY = 'explore2d_save_v1';
-const MIGRATED_FLAG_KEY = 'explore2d_slots_migrated_v2';
-const ACTIVE_SLOT_KEY = 'explore2d_active_slot_v1';
+const ACTIVE_SLOT_KEY = 'explore2d_proto_active_slot';
 const CONTROLS_KEY = 'explore2d_controls_v1';
 const MUTE_KEY = 'explore2d_muted_v1';
 
 const SLOT_STORAGE_KEYS: Record<SaveSlotId, string> = {
-  'slot-1': 'explore2d_save_slot_1',
-  'slot-2': 'explore2d_save_slot_2',
-  'slot-3': 'explore2d_save_slot_3'
+  'slot-1': 'explore2d_proto_slot_1',
+  'slot-2': 'explore2d_proto_slot_2',
+  'slot-3': 'explore2d_proto_slot_3'
 };
 
 export interface SavedSlotMeta {
@@ -42,24 +40,6 @@ function isSlotId(val: unknown): val is SaveSlotId {
   return typeof val === 'string' && SAVE_SLOTS.includes(val as SaveSlotId);
 }
 
-function ensureLegacySaveMigrated(): void {
-  try {
-    if (localStorage.getItem(MIGRATED_FLAG_KEY) === '1') return;
-    const slot1Key = SLOT_STORAGE_KEYS['slot-1'];
-    const existingSlot1 = localStorage.getItem(slot1Key);
-    const legacyRaw = localStorage.getItem(LEGACY_SAVE_KEY);
-    if (!existingSlot1 && legacyRaw) {
-      const migrated = migrateSavePayload(JSON.parse(legacyRaw));
-      if (migrated) {
-        localStorage.setItem(slot1Key, JSON.stringify(migrated));
-      }
-    }
-    localStorage.setItem(MIGRATED_FLAG_KEY, '1');
-  } catch {
-    // Ignore storage errors in private/restricted contexts
-  }
-}
-
 export function getHashSeed(): string | null {
   const m = window.location.hash.match(/seed=([^&]+)/);
   return m ? decodeURIComponent(m[1]).slice(0, 28) : null;
@@ -74,7 +54,6 @@ export function getShareUrl(seed: string): string {
 }
 
 export function getActiveSlotId(): SaveSlotId {
-  ensureLegacySaveMigrated();
   try {
     const raw = localStorage.getItem(ACTIVE_SLOT_KEY);
     if (isSlotId(raw)) return raw;
@@ -89,11 +68,10 @@ export function setActiveSlotId(slotId: SaveSlotId): void {
 }
 
 export function readSlotMeta(slotId: SaveSlotId): SavedSlotMeta | null {
-  ensureLegacySaveMigrated();
   try {
     const raw = localStorage.getItem(SLOT_STORAGE_KEYS[slotId]);
     if (!raw) return null;
-    const data = migrateSavePayload(JSON.parse(raw));
+    const data = parseSavePayload(JSON.parse(raw));
     if (!data || typeof data.seed !== 'string' || !data.seed) return null;
     const rawIsland = data.currentIslandId;
     const islandId: IslandId =
@@ -118,7 +96,6 @@ export function readSlotMeta(slotId: SaveSlotId): SavedSlotMeta | null {
 }
 
 export function listSaveSlots(): SaveSlotEntry[] {
-  ensureLegacySaveMigrated();
   return SAVE_SLOTS.map((slotId) => ({
     slotId,
     meta: readSlotMeta(slotId)
@@ -126,7 +103,6 @@ export function listSaveSlots(): SaveSlotEntry[] {
 }
 
 export function loadSaveSlot(slotId: SaveSlotId): GameState | null {
-  ensureLegacySaveMigrated();
   try {
     return deserializeState(localStorage.getItem(SLOT_STORAGE_KEYS[slotId]));
   } catch {
@@ -135,14 +111,12 @@ export function loadSaveSlot(slotId: SaveSlotId): GameState | null {
 }
 
 export function saveGameToSlot(slotId: SaveSlotId, state: GameState): void {
-  ensureLegacySaveMigrated();
   try {
     localStorage.setItem(SLOT_STORAGE_KEYS[slotId], serializeState(state));
   } catch {}
 }
 
 export function deleteSaveSlot(slotId: SaveSlotId): void {
-  ensureLegacySaveMigrated();
   try {
     localStorage.removeItem(SLOT_STORAGE_KEYS[slotId]);
   } catch {}

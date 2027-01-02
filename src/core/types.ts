@@ -705,7 +705,6 @@ export interface IslandDelta {
   bridgeTiles?: number[];
   droppedSatchels?: DroppedSatchel[];
   discoveredB64?: string;
-  discoveredArr?: number[];
 }
 
 export interface TransitionState {
