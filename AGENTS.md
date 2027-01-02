@@ -48,6 +48,7 @@ Keep tests split intentionally by runtime so daily feedback stays instantaneous:
 
 This repository is a colocated **Jujutsu** (`.jj/` + `.git/`) repo:
 
+- **Always commit verified changes**: After verifying a completed change, always describe it (`jj describe -m "..."`) and start a fresh empty working copy (`jj new`) so completed work is never left as undescribed working-copy files. Keep unrelated changes in separate commits (using `jj split` when needed).
 - Prefer `jj` commands (`jj status`, `jj diff`, `jj log`, `jj describe`, `jj new`, `jj split`) over `git` when inspecting or organizing changes.
 - Because `jj` automatically snapshots untracked files in the working copy, never leave temporary or scratch files in the workspace and keep `.gitignore` up to date for generated output (`dist/`, `test-results/`, `playwright-report/`).
 - Do not move `main` or push to remote unless explicitly requested by the user.
