@@ -300,3 +300,68 @@ test('keyboard respects isGameplayInputActive(), ignores modifiers/BUTTON/SELECT
     h.mgr.destroy();
   });
 });
+
+test('focused BUTTON allows arrow/WASD/E/M gameplay keys (blurring button), keeps Space/Enter native, and blurs on stick touch', () => {
+  withFakeEnv(({ winEl, getNow }) => {
+    const h = createHarness({ nowFn: getNow });
+    let blurred = 0;
+    const btnTarget = {
+      tagName: 'BUTTON',
+      blur() {
+        blurred++;
+      }
+    };
+
+    // Space & Enter remain native on focused BUTTON
+    const spacePrevented = winEl.dispatch('keydown', { code: 'Space', key: ' ', target: btnTarget });
+    assert.equal(spacePrevented, false, 'Space on focused BUTTON must remain native');
+    const enterPrevented = winEl.dispatch('keydown', { code: 'Enter', key: 'Enter', target: btnTarget });
+    assert.equal(enterPrevented, false, 'Enter on focused BUTTON must remain native');
+    assert.equal(blurred, 0);
+
+    // ArrowRight moves and blurs the focused button
+    const arrowPrevented = winEl.dispatch('keydown', {
+      code: 'ArrowRight',
+      key: 'ArrowRight',
+      target: btnTarget
+    });
+    assert.equal(arrowPrevented, true, 'ArrowRight on focused BUTTON must drive movement and preventDefault');
+    assert.equal(blurred, 1, 'ArrowRight should blur the focused BUTTON');
+    assert.ok(h.mgr.readInput().moveX > 0.5, 'ArrowRight should move player right');
+    winEl.dispatch('keyup', { code: 'ArrowRight', target: btnTarget });
+
+    // KeyW and KeyE also work from a focused BUTTON
+    winEl.dispatch('keydown', { code: 'KeyW', key: 'w', target: btnTarget });
+    winEl.dispatch('keydown', { code: 'KeyE', key: 'e', target: btnTarget });
+    const inp = h.mgr.readInput();
+    assert.ok(inp.moveY < -0.5, 'KeyW should move player up');
+    assert.equal(inp.actionPressed, true, 'KeyE should trigger action');
+    winEl.dispatch('keyup', { code: 'KeyW', target: btnTarget });
+
+    // Touching/clicking stickZone blurs document.activeElement if it is a BUTTON
+    const prevDoc = globalThis.document;
+    let docBtnBlurred = 0;
+    globalThis.document = {
+      activeElement: {
+        tagName: 'BUTTON',
+        blur() {
+          docBtnBlurred++;
+        }
+      }
+    };
+    try {
+      h.stickZoneEl.dispatch('pointerdown', {
+        pointerType: 'mouse',
+        pointerId: 1,
+        button: 0,
+        clientX: 100,
+        clientY: 200
+      });
+      assert.equal(docBtnBlurred, 1, 'pointerdown on stickZone should blur a focused BUTTON');
+    } finally {
+      globalThis.document = prevDoc;
+    }
+
+    h.mgr.destroy();
+  });
+});

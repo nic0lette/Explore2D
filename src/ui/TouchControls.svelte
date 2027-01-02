@@ -38,7 +38,10 @@
       class={['touch-mini', { hidden: !ui.hud.eatVisible }]}
       type="button"
       aria-label={i18n.t('hud.eatBerryAria')}
-      onclick={() => controller.eatBerry()}
+      onclick={(e) => {
+        controller.eatBerry();
+        if (e.detail > 0) (e.currentTarget as HTMLElement).blur();
+      }}
     >
       <span class="mini-dot berry" aria-hidden="true"></span>
       <span id="eat-count">{i18n.formatNumber(ui.hud.berryCount)}</span>

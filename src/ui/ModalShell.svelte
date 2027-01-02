@@ -82,6 +82,9 @@
 
   onMount(() => {
     const prevFocus = document.activeElement as HTMLElement | null;
+    const restoreFocus = Boolean(
+      prevFocus && typeof prevFocus.matches === 'function' && prevFocus.matches(':focus-visible')
+    );
     queueMicrotask(() => {
       if (!panelEl) return;
       const items = getFocusable();
@@ -89,8 +92,10 @@
       else panelEl.focus();
     });
     return () => {
-      if (prevFocus && typeof prevFocus.focus === 'function' && prevFocus.isConnected) {
+      if (restoreFocus && prevFocus && typeof prevFocus.focus === 'function' && prevFocus.isConnected) {
         prevFocus.focus();
+      } else if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
       }
     };
   });

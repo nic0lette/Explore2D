@@ -33,7 +33,7 @@ interface EventLike {
   clientY?: number;
   touches?: ArrayLike<{ identifier: number; clientX: number; clientY: number }>;
   changedTouches?: ArrayLike<{ identifier: number; clientX: number; clientY: number }>;
-  target?: { tagName?: string } | null;
+  target?: { tagName?: string; blur?: () => void } | null;
   code?: string;
   repeat?: boolean;
 }
@@ -547,12 +547,19 @@ export function createInputManager(
     listen(canvasEl, 'touchcancel', blockCanvasTouch, { passive: false });
   }
 
+  function blurFocusedButton(): void {
+    if (typeof document === 'undefined') return;
+    const active = document.activeElement as { tagName?: string; blur?: () => void } | null;
+    if (active?.tagName === 'BUTTON') active.blur?.();
+  }
+
   if (stickZoneEl) {
     listen(
       stickZoneEl,
       'touchstart',
       (e) => {
         e.preventDefault();
+        blurFocusedButton();
         uiCallbacks.onAnyInput?.();
         if (stickTouchId !== null || stickPointerId !== null) return;
         const touch = e.changedTouches?.[0];
@@ -600,6 +607,7 @@ export function createInputManager(
       if (typeof e.button === 'number' && e.button !== 0) return;
       e.preventDefault();
       if (stickPointerId !== null || stickTouchId !== null) return;
+      blurFocusedButton();
       uiCallbacks.onAnyInput?.();
       stickPointerId = e.pointerId ?? null;
       try {
@@ -633,6 +641,7 @@ export function createInputManager(
       'touchstart',
       (e) => {
         e.preventDefault();
+        blurFocusedButton();
         uiCallbacks.onAnyInput?.();
         if (jumpTouchId !== null || jumpPointerId !== null) return;
         const touch = e.changedTouches?.[0];
@@ -670,6 +679,7 @@ export function createInputManager(
       if (typeof e.button === 'number' && e.button !== 0) return;
       e.preventDefault();
       if (jumpPointerId !== null || jumpTouchId !== null) return;
+      blurFocusedButton();
       uiCallbacks.onAnyInput?.();
       jumpPointerId = e.pointerId ?? null;
       jumpHeldTouch = true;
@@ -690,6 +700,7 @@ export function createInputManager(
 
   if (actionBtnEl) {
     const pulseAction = (): void => {
+      blurFocusedButton();
       uiCallbacks.onAnyInput?.();
       queuedAction = true;
       actionBtnEl.classList.add('pressed');
@@ -758,9 +769,10 @@ export function createInputManager(
       return;
     }
 
-    // Do not hijack keyboard activation on focused buttons or while modals/title own input
-    if (tag === 'BUTTON') return;
+    // Preserve native Space/Enter activation on focused buttons, and ignore all gameplay keys while modals/title own input
+    if (tag === 'BUTTON' && (code === 'Space' || code === 'Enter')) return;
     if (!isGameplayInputActive()) return;
+    if (tag === 'BUTTON') e.target?.blur?.();
 
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
       e.preventDefault();

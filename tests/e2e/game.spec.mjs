@@ -192,3 +192,41 @@ test('walking to Rowan enables Talk button and opens dialogue via click and keyb
   await expect(dialogueModal).toBeVisible();
   await expect(page.locator('#dialogue-speaker')).toContainText('Rowan');
 });
+
+test('closing Map or Craft does not trap Enter or block arrow-key movement', async ({ page }) => {
+  await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+  await page.locator('#seed-input').fill('e2e-rowan');
+  await page.locator('#btn-play-cozy').click();
+  await expect(page.locator('#title-overlay')).toBeHidden();
+
+  // Click Map, close via button, press Enter -> Map must NOT reopen
+  await page.locator('#btn-map').click();
+  const mapDialog = page.locator('#map-modal [role="dialog"]');
+  await expect(mapDialog).toBeVisible();
+  await page.locator('#btn-close-map').click();
+  await expect(mapDialog).toBeHidden();
+  await page.keyboard.press('Enter');
+  await expect(mapDialog).toBeHidden();
+
+  // Click Craft, close via Escape, walk to Rowan with arrow keys, press Enter -> talks to Rowan (Craft must NOT reopen)
+  await page.locator('#btn-craft').click();
+  const craftDialog = page.locator('#craft-sheet [role="dialog"]');
+  await expect(craftDialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(craftDialog).toBeHidden();
+
+  await page.keyboard.down('ArrowRight');
+  await page.keyboard.down('ArrowDown');
+  await page.waitForTimeout(550);
+  await page.keyboard.up('ArrowRight');
+  await page.keyboard.up('ArrowDown');
+
+  const actionBtn = page.locator('#btn-action');
+  await expect(actionBtn).toBeVisible();
+  await expect(actionBtn).toContainText('Talk');
+
+  await page.keyboard.press('Enter');
+  await expect(craftDialog).toBeHidden();
+  await expect(page.locator('#dialogue-modal [role="dialog"]')).toBeVisible();
+  await expect(page.locator('#dialogue-speaker')).toContainText('Rowan');
+});

@@ -70,7 +70,18 @@
       <button id="btn-settings" class="icon-btn" type="button" aria-label={i18n.t('hud.settingsAria')} title={i18n.t('hud.settingsTitle')} onclick={() => controller.toggleModal('settings')}>
         <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
-      <button id="btn-mute" class="icon-btn" type="button" aria-pressed={ui.muted} aria-label={i18n.t('hud.muteAria')} title={i18n.t('hud.muteTitle')} onclick={() => controller.toggleMute()}>
+      <button
+        id="btn-mute"
+        class="icon-btn"
+        type="button"
+        aria-pressed={ui.muted}
+        aria-label={i18n.t('hud.muteAria')}
+        title={i18n.t('hud.muteTitle')}
+        onclick={(e) => {
+          controller.toggleMute();
+          if (e.detail > 0) (e.currentTarget as HTMLElement).blur();
+        }}
+      >
         {#if ui.muted}
           <svg aria-hidden="true" id="icon-sound-off" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
         {:else}
