@@ -1,31 +1,8 @@
-const SW_VERSION = new URL(self.location.href).searchParams.get('v') || 'v15';
+const DEFAULT_SW_VERSION = __SW_VERSION__;
+const SW_VERSION = new URL(self.location.href).searchParams.get('v') || DEFAULT_SW_VERSION;
 const CACHE_NAME = `explore2d-${SW_VERSION}`;
 
-const PRECACHE_ASSETS = [
-  './',
-  './index.html',
-  './styles.css',
-  './main.js',
-  './manifest.webmanifest',
-  './icons/icon.svg',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/icon-maskable-512.png',
-  './src/core/prng.js',
-  './src/core/constants.js',
-  './src/core/recipes.js',
-  './src/core/worldGen.js',
-  './src/core/islands.js',
-  './src/core/overworldSim.js',
-  './src/core/driftDungeon.js',
-  './src/core/gameState.js',
-  './src/render/particles.js',
-  './src/render/overworldRenderer.js',
-  './src/render/driftRenderer.js',
-  './src/render/minimapRenderer.js',
-  './src/input/inputManager.js',
-  './src/audio/sfx.js'
-];
+const PRECACHE_ASSETS = __PRECACHE_ASSETS__;
 
 function toScopeUrl(relPath) {
   return new URL(relPath, self.registration.scope).href;

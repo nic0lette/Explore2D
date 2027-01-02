@@ -5,6 +5,10 @@
   "type": "module",
   "description": "Mobile-first procedural peaceful survival prototype with top-down overworld and drifting lantern caverns",
   "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "tsc --noEmit && svelte-check --tsconfig ./tsconfig.json",
     "start": "node server.js",
     "test": "node sim/test-caves.mjs && node sim/test-input.mjs",
     "test:caves": "node sim/test-caves.mjs",
@@ -15,6 +19,15 @@
     "sim:overworld-fun": "node sim/sim-overworld-fun.mjs",
     "sim:tune": "node sim/tune-physics.mjs",
     "sim:pwa": "node sim/verify-pwa.mjs",
-    "sim:all": "npm test && npm run sim:seeds && npm run sim:play && npm run sim:cave-fun && npm run sim:overworld-fun && npm run sim:pwa"
+    "sim:all": "npm run check && npm run build && npm test && npm run sim:seeds && npm run sim:play && npm run sim:cave-fun && npm run sim:overworld-fun && npm run sim:pwa"
+  },
+  "devDependencies": {
+    "@sveltejs/ts-content-mapper": "^0.2.2",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@types/node": "^26.6.12",
+    "svelte": "^5.64.0",
+    "svelte-check": "^4.8.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
   }
 }

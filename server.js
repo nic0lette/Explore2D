@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const ROOT_DIR = path.resolve(__dirname);
+const DIST_DIR = path.resolve(__dirname, 'dist');
 const SUBPATH_PREFIX = '/Explore2D';
 
 const MIME_TYPES = {
@@ -26,14 +26,6 @@ const MIME_TYPES = {
   '.txt': 'text/plain; charset=utf-8'
 };
 
-const BLOCKED_TOP_LEVEL = new Set([
-  'server.js',
-  'package.json',
-  'package-lock.json',
-  'sim',
-  'node_modules'
-]);
-
 function safeResolve(relPath) {
   let decoded = '';
   try {
@@ -46,15 +38,12 @@ function safeResolve(relPath) {
   if (parts.some((seg) => seg.startsWith('.') || seg === '..')) {
     return null;
   }
-  if (parts.length > 0 && BLOCKED_TOP_LEVEL.has(parts[0])) {
-    return null;
-  }
   const target = parts.length === 0 ? 'index.html' : parts.join('/');
-  const resolved = path.resolve(ROOT_DIR, target);
-  if (!resolved.startsWith(ROOT_DIR + path.sep) && resolved !== ROOT_DIR) {
+  const resolved = path.resolve(DIST_DIR, target);
+  if (!resolved.startsWith(DIST_DIR + path.sep) && resolved !== DIST_DIR) {
     return null;
   }
-  return resolved;
+  return { resolved, relTarget: target };
 }
 
 const server = http.createServer((req, res) => {
@@ -90,13 +79,14 @@ const server = http.createServer((req, res) => {
     urlPath = urlPath.slice(SUBPATH_PREFIX.length);
   }
 
-  const filePath = safeResolve(urlPath);
-  if (!filePath) {
+  const found = safeResolve(urlPath);
+  if (!found) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Forbidden');
     return;
   }
 
+  const { resolved: filePath, relTarget } = found;
   fs.stat(filePath, (err, stats) => {
     if (err || !stats.isFile()) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -106,9 +96,10 @@ const server = http.createServer((req, res) => {
 
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+    const isHashedAsset = relTarget.startsWith('assets/');
     const headers = {
       'Content-Type': contentType,
-      'Cache-Control': 'no-cache',
+      'Cache-Control': isHashedAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
       'X-Content-Type-Options': 'nosniff'
     };
 
@@ -130,6 +121,9 @@ const port = Number(process.env.PORT || 8080);
 const host = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
 
 server.listen(port, host, () => {
+  if (!fs.existsSync(path.join(DIST_DIR, 'index.html'))) {
+    console.warn('Warning: dist/index.html is missing. Run "npm run build" before starting server.js.');
+  }
   console.log(`Explore2D server listening at http://localhost:${port}`);
   console.log(`GitHub Pages subpath mirror at http://localhost:${port}${SUBPATH_PREFIX}/`);
 });

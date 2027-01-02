@@ -1,3 +1,4 @@
+import './styles.css';
 import {
   BIOME_NAMES,
   FIXED_DT,
@@ -8,9 +9,9 @@ import {
   STRUCTURE,
   TIER_INFO,
   WEATHER_TYPES
-} from './src/core/constants.js';
-import { RECIPES, RECIPE_BY_ID, canAfford, getNextHearthUpgrade } from './src/core/recipes.js';
-import { makeSeedString } from './src/core/prng.js';
+} from './core/constants.js';
+import { RECIPES, RECIPE_BY_ID, canAfford, getNextHearthUpgrade } from './core/recipes.js';
+import { makeSeedString } from './core/prng.js';
 import {
   createGameState,
   stepGame,
@@ -22,19 +23,19 @@ import {
   travelToIsland,
   serializeState,
   deserializeState
-} from './src/core/gameState.js';
-import { ISLAND_ORDER, ISLAND_DEFS } from './src/core/islands.js';
-import { getBiomeAt, getDayPhase, isNearLitFire } from './src/core/overworldSim.js';
-import { createParticleSystem } from './src/render/particles.js';
-import { createOverworldRenderer } from './src/render/overworldRenderer.js';
-import { createDriftRenderer } from './src/render/driftRenderer.js';
-import { renderWorldMap } from './src/render/minimapRenderer.js';
-import { createAudio } from './src/audio/sfx.js';
+} from './core/gameState.js';
+import { ISLAND_ORDER, ISLAND_DEFS } from './core/islands.js';
+import { getBiomeAt, getDayPhase, isNearLitFire } from './core/overworldSim.js';
+import { createParticleSystem } from './render/particles.js';
+import { createOverworldRenderer } from './render/overworldRenderer.js';
+import { createDriftRenderer } from './render/driftRenderer.js';
+import { renderWorldMap } from './render/minimapRenderer.js';
+import { createAudio } from './audio/sfx.js';
 import {
   createInputManager,
   DEFAULT_TOUCH_CONFIG,
   normalizeTouchConfig
-} from './src/input/inputManager.js';
+} from './input/inputManager.js';
 
 const SAVE_KEY = 'explore2d_save_v1';
 const CONTROLS_KEY = 'explore2d_controls_v1';
