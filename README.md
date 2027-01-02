@@ -63,3 +63,7 @@ sim/              # Autonomous playthrough, seed verifier, physics tuner, fun te
 - **Weekly Slow Suite**: `.github/workflows/slow-suite.yml` runs the heavy simulation suite and Playwright E2E on a weekly schedule or manual dispatch.
 - **Static Server (`server.js`)**: Serves `dist/` with path-traversal and symlink-escape protection, security headers (`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Content-Security-Policy`), and graceful shutdown.
 - **Service Worker (`src/sw-template.js`)**: Built with an 8-character SHA-256 content hash (`explore2d-v*-<hash>`), scoped cache cleanup preserving sibling apps on shared origins, cache-first `./assets/*`, and offline fallback.
+
+## License
+
+Explore2D is licensed under the **GNU General Public License v3.0** (`GPL-3.0-or-later`). See [LICENSE](LICENSE) for the full text.
