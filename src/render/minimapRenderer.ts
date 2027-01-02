@@ -2,27 +2,10 @@
  * Crisp minimap and expandable full world map renderer.
  */
 
-import { WORLD_SIZE, OW_TILE, BIOME, STRUCTURE, TIER_INFO } from '../core/constants.ts';
+import { WORLD_SIZE, OW_TILE, STRUCTURE, TIER_INFO } from '../core/constants.ts';
 import { tileIndex } from '../core/worldGen.ts';
+import { BIOME_DEFS } from '../data/biomes.ts';
 import type { BiomeId, GameState, WorldState } from '../core/types.ts';
-
-const MAP_COLORS: Record<BiomeId, string> = {
-  [BIOME.WATER]: '#4f99b8',
-  [BIOME.CHASM]: '#23303a',
-  [BIOME.MEADOW]: '#7daa62',
-  [BIOME.GROVE]: '#4f7d4b',
-  [BIOME.HIGHLANDS]: '#9da394',
-  [BIOME.DRIFT_ISLES]: '#b3d1a3',
-  [BIOME.CLIFF_LEDGE]: '#bfa984',
-  [BIOME.WIND_CHASM]: '#4a7085',
-  [BIOME.DUNES]: '#d9b56c',
-  [BIOME.CANYON]: '#c27955',
-  [BIOME.OASIS]: '#6fb565',
-  [BIOME.TUNDRA]: '#d4e2ea',
-  [BIOME.TAIGA]: '#5b7f76',
-  [BIOME.MIST_BOG]: '#5e7e68',
-  [BIOME.HOT_SPRING]: '#62c8c9'
-};
 
 type Rgb = readonly [number, number, number];
 const FOG_RGB: Rgb = [27, 36, 44];
@@ -34,8 +17,8 @@ function hexToRgb(hex: string): Rgb {
 }
 
 const MAP_RGB: Record<number, Rgb> = {};
-for (const [k, v] of Object.entries(MAP_COLORS)) {
-  MAP_RGB[Number(k)] = hexToRgb(v);
+for (const def of Object.values(BIOME_DEFS)) {
+  MAP_RGB[def.id] = hexToRgb(def.mapColor);
 }
 
 interface TerrainMapCache {
@@ -151,7 +134,7 @@ export function renderWorldMap(
       for (let tx = 0; tx < size; tx++) {
         const idx = tileIndex(tx, ty, size);
         if (!world.discovered[idx]) continue;
-        ctx.fillStyle = world.bridgeTiles.has(idx) ? '#b58450' : MAP_COLORS[world.tiles[idx] as BiomeId];
+        ctx.fillStyle = world.bridgeTiles.has(idx) ? '#b58450' : BIOME_DEFS[world.tiles[idx] as BiomeId].mapColor;
         ctx.fillRect(tx * scale, ty * scale, scale + 0.35, scale + 0.35);
       }
     }

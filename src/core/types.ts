@@ -5,6 +5,27 @@
 
 export type BiomeId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14;
 
+export type FloraTheme = 'temperate' | 'hot' | 'cold' | 'bog';
+
+export interface BiomeDef {
+  readonly id: BiomeId;
+  readonly key: string;
+  readonly nameKey: string;
+  readonly passableBase: boolean;
+  readonly requiredGear?: GearId;
+  readonly buildable: boolean;
+  readonly bridgeable: boolean;
+  readonly coldMult: number;
+  readonly hotDayColdMult?: number;
+  readonly heatEnergyMult?: number;
+  readonly energyDrainMult?: number;
+  readonly warmthRegen?: number;
+  readonly speedMult?: number;
+  readonly mapColor: string;
+  readonly palette: readonly [string, string, string];
+  readonly floraTheme: FloraTheme;
+}
+
 export type ResourceId =
   | 'wood'
   | 'stone'

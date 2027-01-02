@@ -14,6 +14,7 @@ import {
 import { tileIndex, inBounds } from '../core/worldGen.ts';
 import { getPlacementTile } from '../core/overworldSim.ts';
 import { ISLAND_DEFS } from '../core/islands.ts';
+import { BIOME_DEFS } from '../data/biomes.ts';
 import type {
   BiomeId,
   ChimeShrine,
@@ -26,24 +27,6 @@ import type {
   Structure,
   WorldNode
 } from '../core/types.ts';
-
-const BIOME_PALETTE: Record<BiomeId, readonly [string, string, string]> = {
-  [BIOME.WATER]: ['#4c98b5', '#468da9', '#55a2bf'],
-  [BIOME.CHASM]: ['#27343e', '#232f39', '#2b3944'],
-  [BIOME.MEADOW]: ['#7aab5f', '#72a357', '#80b265'],
-  [BIOME.GROVE]: ['#4f7e4b', '#487444', '#578652'],
-  [BIOME.HIGHLANDS]: ['#9aa191', '#909887', '#a3aa9a'],
-  [BIOME.DRIFT_ISLES]: ['#a6c79c', '#9ec094', '#b0d1a6'],
-  [BIOME.CLIFF_LEDGE]: ['#b8a586', '#ad997b', '#c2b091'],
-  [BIOME.WIND_CHASM]: ['#3c5a6b', '#436375', '#375262'],
-  [BIOME.DUNES]: ['#dfb96f', '#d6ae62', '#e6c47c'],
-  [BIOME.CANYON]: ['#c47b54', '#b96f4a', '#ce865f'],
-  [BIOME.OASIS]: ['#6db262', '#64a859', '#78bc6c'],
-  [BIOME.TUNDRA]: ['#d3e1e8', '#c8d8e0', '#dde9ef'],
-  [BIOME.TAIGA]: ['#5d8076', '#53766c', '#668a80'],
-  [BIOME.MIST_BOG]: ['#5b7a64', '#52705b', '#65856e'],
-  [BIOME.HOT_SPRING]: ['#5ec6c6', '#53baba', '#6cd1cf']
-};
 
 interface DrawEntry {
   y: number;
@@ -148,9 +131,10 @@ export function createOverworldRenderer(): OverworldRenderer {
     const x = (node.tx + 0.5) * OW_TILE;
     const y = (node.ty + 0.5) * OW_TILE;
     const sway = Math.sin(t * 2 + node.tx * 0.9 + node.ty * 0.7) * 1.4;
-    const isHot = biome === BIOME.DUNES || biome === BIOME.CANYON || biome === BIOME.OASIS;
-    const isCold = biome === BIOME.TUNDRA || biome === BIOME.TAIGA;
-    const isBog = biome === BIOME.MIST_BOG;
+    const theme = BIOME_DEFS[biome as BiomeId]?.floraTheme ?? 'temperate';
+    const isHot = theme === 'hot';
+    const isCold = theme === 'cold';
+    const isBog = theme === 'bog';
 
     if (node.depleted) {
       ctx.fillStyle = 'rgba(26, 36, 22, 0.22)';
@@ -782,7 +766,7 @@ export function createOverworldRenderer(): OverworldRenderer {
         const px = tx * OW_TILE;
         const py = ty * OW_TILE;
 
-        ctx.fillStyle = BIOME_PALETTE[b][v];
+        ctx.fillStyle = BIOME_DEFS[b].palette[v];
         ctx.fillRect(px, py, OW_TILE + 0.5, OW_TILE + 0.5);
 
         if (b === BIOME.WATER) {
