@@ -3,7 +3,7 @@ import {
   createInputManager,
   DEFAULT_TOUCH_CONFIG,
   normalizeTouchConfig
-} from '../src/input/inputManager.js';
+} from '../src/input/inputManager.ts';
 
 function createMockClassList() {
   const set = new Set();

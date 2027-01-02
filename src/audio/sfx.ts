@@ -3,14 +3,21 @@
  * Unlocked automatically on first user gesture; respects mute toggle.
  */
 
-export function createAudio() {
-  let ctx = null;
+import type { AudioSystem } from '../core/types.ts';
+
+type AudioWindow = typeof window & {
+  webkitAudioContext?: typeof AudioContext;
+};
+
+export function createAudio(): AudioSystem {
+  let ctx: AudioContext | null = null;
   let muted = false;
 
-  function ensureCtx() {
+  function ensureCtx(): AudioContext | null {
     if (muted) return null;
     if (!ctx && typeof window !== 'undefined') {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const win = window as AudioWindow;
+      const AudioCtx = window.AudioContext || win.webkitAudioContext;
       if (AudioCtx) ctx = new AudioCtx();
     }
     if (ctx && ctx.state === 'suspended') {
@@ -19,7 +26,14 @@ export function createAudio() {
     return ctx;
   }
 
-  function tone(freq, dur = 0.14, type = 'sine', gainVal = 0.08, slideTo = null, delay = 0) {
+  function tone(
+    freq: number,
+    dur = 0.14,
+    type: OscillatorType = 'sine',
+    gainVal = 0.08,
+    slideTo: number | null = null,
+    delay = 0
+  ): void {
     const c = ensureCtx();
     if (!c) return;
     const now = c.currentTime + delay;
@@ -41,7 +55,7 @@ export function createAudio() {
 
   const PENTATONIC = [392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
 
-  function play(eventType, meta = {}) {
+  function play(eventType: string, meta: { combo?: number; streak?: number; stoneIndex?: number } = {}): void {
     if (muted) return;
     switch (eventType) {
       case 'gather':
@@ -179,7 +193,7 @@ export function createAudio() {
     play,
     unlock: ensureCtx,
     isMuted: () => muted,
-    setMuted: (val) => {
+    setMuted: (val: boolean) => {
       muted = Boolean(val);
       return muted;
     },

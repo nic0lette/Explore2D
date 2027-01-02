@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { generateDriftCave, stepDriftCave } from '../src/core/driftDungeon.js';
+import { generateDriftCave, stepDriftCave } from '../src/core/driftDungeon.ts';
 import {
   createGameState,
   stepGame,
@@ -11,11 +11,11 @@ import {
   travelToIsland,
   serializeState,
   deserializeState
-} from '../src/core/gameState.js';
-import { stepOverworld, gatherNode } from '../src/core/overworldSim.js';
-import { generateOverworld, getWorldReachabilityReport } from '../src/core/worldGen.js';
-import { generateIsland, ISLAND_ORDER } from '../src/core/islands.js';
-import { OW_PLAYER, OW_TILE, SURVIVAL, BIOME, RESOURCE, STRUCTURE } from '../src/core/constants.js';
+} from '../src/core/gameState.ts';
+import { stepOverworld, gatherNode } from '../src/core/overworldSim.ts';
+import { generateOverworld, getWorldReachabilityReport } from '../src/core/worldGen.ts';
+import { generateIsland, ISLAND_ORDER } from '../src/core/islands.ts';
+import { OW_PLAYER, OW_TILE, SURVIVAL, BIOME, RESOURCE, STRUCTURE } from '../src/core/constants.ts';
 
 let passed = 0;
 function test(name, fn) {

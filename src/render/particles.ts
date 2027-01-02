@@ -2,11 +2,36 @@
  * Lightweight particle and floating text callout system shared by both renderers.
  */
 
-export function createParticleSystem() {
-  const particles = [];
-  const callouts = [];
+import type { ParticleEmitOptions, ParticleSystem } from '../core/types.ts';
 
-  function emit(x, y, opts = {}) {
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  gravity: number;
+  ring: boolean;
+  streak: boolean;
+}
+
+interface Callout {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export function createParticleSystem(): ParticleSystem {
+  const particles: Particle[] = [];
+  const callouts: Callout[] = [];
+
+  function emit(x: number, y: number, opts: ParticleEmitOptions = {}): void {
     const count = opts.count ?? 6;
     const speed = opts.speed ?? 60;
     const color = opts.color ?? '#fff2cc';
@@ -37,7 +62,7 @@ export function createParticleSystem() {
     if (particles.length > 260) particles.splice(0, particles.length - 260);
   }
 
-  function addCallout(x, y, text, color = '#fff5da') {
+  function addCallout(x: number, y: number, text: string, color = '#fff5da'): void {
     callouts.push({
       x,
       y,
@@ -49,13 +74,13 @@ export function createParticleSystem() {
     if (callouts.length > 24) callouts.shift();
   }
 
-  function update(dt) {
+  function update(dt: number): void {
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.life -= dt;
       if (p.life <= 0) {
         const last = particles.pop();
-        if (i < particles.length) particles[i] = last;
+        if (i < particles.length && last) particles[i] = last;
         continue;
       }
       p.vy += p.gravity * dt;
@@ -69,12 +94,12 @@ export function createParticleSystem() {
       c.y -= 26 * dt;
       if (c.life <= 0) {
         const last = callouts.pop();
-        if (i < callouts.length) callouts[i] = last;
+        if (i < callouts.length && last) callouts[i] = last;
       }
     }
   }
 
-  function render(ctx) {
+  function render(ctx: CanvasRenderingContext2D): void {
     for (const p of particles) {
       const alpha = Math.max(0, p.life / p.maxLife);
       ctx.globalAlpha = alpha;
@@ -114,7 +139,7 @@ export function createParticleSystem() {
     ctx.globalAlpha = 1;
   }
 
-  function clear() {
+  function clear(): void {
     particles.length = 0;
     callouts.length = 0;
   }

@@ -1,6 +1,6 @@
-import { generateOverworld, getWorldReachabilityReport } from '../src/core/worldGen.js';
-import { generateIsland, ISLAND_ORDER } from '../src/core/islands.js';
-import { generateDriftCave } from '../src/core/driftDungeon.js';
+import { generateOverworld, getWorldReachabilityReport } from '../src/core/worldGen.ts';
+import { generateIsland, ISLAND_ORDER } from '../src/core/islands.ts';
+import { generateDriftCave } from '../src/core/driftDungeon.ts';
 
 const NUM_SEEDS = 100;
 let worldsPassed = 0;

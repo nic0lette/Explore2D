@@ -2,6 +2,15 @@
  * Shared gameplay, physics, biome, tile, and survival tuning constants.
  */
 
+import type {
+  BiomeId,
+  HearthTierDef,
+  ResourceId,
+  ResourceMeta,
+  TierInfo,
+  TierNumber
+} from './types.ts';
+
 export const WORLD_SIZE = 96;
 export const OW_TILE = 32;
 export const SPAWN_TX = 48;
@@ -23,9 +32,9 @@ export const BIOME = {
   TAIGA: 12,
   MIST_BOG: 13,
   HOT_SPRING: 14
-};
+} as const;
 
-export const BIOME_NAMES = {
+export const BIOME_NAMES: Record<BiomeId, string> = {
   [BIOME.WATER]: 'Brook',
   [BIOME.CHASM]: 'Mist Chasm',
   [BIOME.MEADOW]: 'Sun Meadow',
@@ -54,9 +63,9 @@ export const RESOURCE = {
   ECHO_CRYSTAL: 'echo_crystal',
   GALE_FEATHER: 'gale_feather',
   SUNSTONE: 'sunstone'
-};
+} as const;
 
-export const RESOURCE_META = {
+export const RESOURCE_META: Record<ResourceId, ResourceMeta> = {
   wood: { label: 'Wood', color: '#a8703f', short: 'Wd' },
   stone: { label: 'Stone', color: '#8e98a3', short: 'St' },
   berry: { label: 'Berry', color: '#e05a6d', short: 'Br' },
@@ -75,7 +84,7 @@ export const STRUCTURE = {
   BRIDGE: 'bridge',
   WAYSTONE: 'waystone',
   WIND_CHIME: 'wind_chime'
-};
+} as const;
 
 // Overworld player tuning
 export const OW_PLAYER = {
@@ -108,7 +117,7 @@ export const OW_PLAYER = {
   TAILWIND_SPEED_MULT: 1.30,
   TAILWIND_DURATION: 4.0,
   WIND_CHIME_RADIUS_TILES: 3.5
-};
+} as const;
 
 // Lantern Drift active pulse, combo & surge tuning (empirically tuned via sim/tune-physics.mjs)
 export const DRIFT_TUNING = {
@@ -133,7 +142,7 @@ export const DRIFT_TUNING = {
 };
 
 // Sanctuary Hearth upgrade tiers (Lv 1–4)
-export const HEARTH_TIERS = {
+export const HEARTH_TIERS: Record<number, HearthTierDef> = {
   1: {
     level: 1,
     name: 'Starter Hearth',
@@ -175,7 +184,7 @@ export const WEATHER_TYPES = {
   BREEZE: 'breeze',
   FIREFLIES: 'fireflies',
   STARFALL: 'starfall'
-};
+} as const;
 
 // Peaceful survival tuning
 export const SURVIVAL = {
@@ -216,12 +225,12 @@ export const SURVIVAL = {
   RESCUE_WARMTH: 70,
   RESCUE_ENERGY: 65,
   RESOURCE_REGROW_SEC: 85
-};
+} as const;
 
 // Fixed simulation timestep shared by browser runtime and headless tests
 export const FIXED_DT = 1 / 60;
 
-export const TIER_INFO = {
+export const TIER_INFO: Record<TierNumber, TierInfo> = {
   1: {
     name: 'Meadow Burrow',
     reward: RESOURCE.AMBER_SHARD,

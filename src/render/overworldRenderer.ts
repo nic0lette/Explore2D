@@ -1,9 +1,5 @@
 /**
  * Storybook top-down 2D overworld renderer.
- * Renders textured biome tiles, animated water ripples & wind currents,
- * swaying resource nodes, Chime Shrines, Wind Chime Posts, evolving Hearth (Lv 1-4),
- * roaming Ember/Guide Wisps, dynamic Weather & Starfall Shards, Dash/Ping/Brook-Hop juice,
- * reusable zero-closure drawList, and 0.5x day/night lightCanvas cutouts.
  */
 
 import {
@@ -14,12 +10,24 @@ import {
   STRUCTURE,
   TIER_INFO,
   WEATHER_TYPES
-} from '../core/constants.js';
-import { tileIndex, inBounds } from '../core/worldGen.js';
-import { getPlacementTile } from '../core/overworldSim.js';
-import { ISLAND_DEFS } from '../core/islands.js';
+} from '../core/constants.ts';
+import { tileIndex, inBounds } from '../core/worldGen.ts';
+import { getPlacementTile } from '../core/overworldSim.ts';
+import { ISLAND_DEFS } from '../core/islands.ts';
+import type {
+  BiomeId,
+  ChimeShrine,
+  DungeonEntrance,
+  GameState,
+  OverworldWisp,
+  ParticleSystem,
+  Portal,
+  ShrineStone,
+  Structure,
+  WorldNode
+} from '../core/types.ts';
 
-const BIOME_PALETTE = {
+const BIOME_PALETTE: Record<BiomeId, readonly [string, string, string]> = {
   [BIOME.WATER]: ['#4c98b5', '#468da9', '#55a2bf'],
   [BIOME.CHASM]: ['#27343e', '#232f39', '#2b3944'],
   [BIOME.MEADOW]: ['#7aab5f', '#72a357', '#80b265'],
@@ -37,12 +45,20 @@ const BIOME_PALETTE = {
   [BIOME.HOT_SPRING]: ['#5ec6c6', '#53baba', '#6cd1cf']
 };
 
-function makeRadialSprite(pxSize, stops) {
+interface DrawEntry {
+  y: number;
+  kind: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  ref: WorldNode | Structure | DungeonEntrance | ShrineStone | OverworldWisp | Portal | null;
+  ref2: ChimeShrine | null;
+}
+
+function makeRadialSprite(pxSize: number, stops: ReadonlyArray<readonly [number, string]>): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = pxSize;
   c.height = pxSize;
   const gctx = c.getContext('2d');
+  if (!gctx) return null;
   const r = pxSize / 2;
   const g = gctx.createRadialGradient(r, r, 0, r, r, r);
   for (let i = 0; i < stops.length; i++) {
@@ -53,11 +69,23 @@ function makeRadialSprite(pxSize, stops) {
   return c;
 }
 
-function compareDrawY(a, b) {
+function compareDrawY(a: DrawEntry, b: DrawEntry): number {
   return a.y - b.y;
 }
 
-export function createOverworldRenderer() {
+export interface OverworldRenderer {
+  render: (
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    state: GameState,
+    particles: ParticleSystem,
+    t: number,
+    isTitle?: boolean
+  ) => void;
+}
+
+export function createOverworldRenderer(): OverworldRenderer {
   const lightCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
   const lightCtx = lightCanvas ? lightCanvas.getContext('2d') : null;
   const lightMaskSprite = makeRadialSprite(64, [
@@ -85,19 +113,24 @@ export function createOverworldRenderer() {
     [0.6, 'rgba(255, 224, 122, 0.16)'],
     [1, 'rgba(94, 242, 219, 0)']
   ]);
-  let chillGrad = null;
+  let chillGrad: CanvasGradient | null = null;
   let chillGradW = 0;
   let chillGradH = 0;
   let camX = 0;
   let camY = 0;
   let camInit = false;
-  let lastT = null;
-  let lastIslandId = null;
-  const drawList = []; // reused flat array sorted by y
-  const drawPool = []; // reusable entry objects (zero per-frame allocations)
+  let lastT: number | null = null;
+  let lastIslandId: string | null = null;
+  const drawList: DrawEntry[] = [];
+  const drawPool: DrawEntry[] = [];
   let drawPoolCount = 0;
 
-  function pushDraw(y, kind, ref, ref2 = null) {
+  function pushDraw(
+    y: number,
+    kind: DrawEntry['kind'],
+    ref: DrawEntry['ref'],
+    ref2: ChimeShrine | null = null
+  ): void {
     let it = drawPool[drawPoolCount];
     if (!it) {
       it = { y: 0, kind: 0, ref: null, ref2: null };
@@ -111,7 +144,7 @@ export function createOverworldRenderer() {
     drawList.push(it);
   }
 
-  function drawResourceNode(ctx, node, t, biome = BIOME.MEADOW) {
+  function drawResourceNode(ctx: CanvasRenderingContext2D, node: WorldNode, t: number, biome: number = BIOME.MEADOW): void {
     const x = (node.tx + 0.5) * OW_TILE;
     const y = (node.ty + 0.5) * OW_TILE;
     const sway = Math.sin(t * 2 + node.tx * 0.9 + node.ty * 0.7) * 1.4;
@@ -134,7 +167,6 @@ export function createOverworldRenderer() {
 
     if (node.type === RESOURCE.WOOD) {
       if (isHot) {
-        // Curved desert/oasis palm tree
         ctx.strokeStyle = '#9b6e42';
         ctx.lineWidth = 4.5;
         ctx.lineCap = 'round';
@@ -153,7 +185,6 @@ export function createOverworldRenderer() {
           ctx.stroke();
         }
       } else if (isCold) {
-        // Frosted evergreen pine
         ctx.fillStyle = '#5c402c';
         ctx.fillRect(x - 3, y - 1, 6, 10);
         ctx.fillStyle = '#2d5952';
@@ -283,7 +314,7 @@ export function createOverworldRenderer() {
     }
   }
 
-  function drawStructure(ctx, st, hearthLevel, t) {
+  function drawStructure(ctx: CanvasRenderingContext2D, st: Structure, hearthLevel: number, t: number): void {
     const x = (st.tx + 0.5) * OW_TILE;
     const y = (st.ty + 0.5) * OW_TILE;
 
@@ -308,7 +339,6 @@ export function createOverworldRenderer() {
         ctx.fill();
       }
 
-      // Lv 2+ glowing ember rune ring
       if (isHearth && lvl >= 2) {
         ctx.strokeStyle = lvl >= 4 ? 'rgba(126, 247, 232, 0.55)' : 'rgba(255, 196, 92, 0.48)';
         ctx.lineWidth = 2;
@@ -351,7 +381,6 @@ export function createOverworldRenderer() {
       ctx.closePath();
       ctx.fill();
 
-      // Lv 3+ orbiting quartz crystals
       if (isHearth && lvl >= 3) {
         for (let k = 0; k < 3; k++) {
           const ang = t * 1.1 + k * ((Math.PI * 2) / 3);
@@ -368,7 +397,6 @@ export function createOverworldRenderer() {
         }
       }
 
-      // Lv 4 orbiting campfire moths
       if (isHearth && lvl >= 4) {
         ctx.fillStyle = '#fff5bd';
         for (let k = 0; k < 3; k++) {
@@ -425,7 +453,7 @@ export function createOverworldRenderer() {
     }
   }
 
-  function drawShrineStone(ctx, stone, shrine, t) {
+  function drawShrineStone(ctx: CanvasRenderingContext2D, stone: ShrineStone, shrine: ChimeShrine, t: number): void {
     const x = (stone.tx + 0.5) * OW_TILE;
     const y = (stone.ty + 0.5) * OW_TILE;
     const lit = stone.lit || shrine.solved;
@@ -459,7 +487,7 @@ export function createOverworldRenderer() {
     ctx.fill();
   }
 
-  function drawEntrance(ctx, ent, state, t) {
+  function drawEntrance(ctx: CanvasRenderingContext2D, ent: DungeonEntrance, state: GameState, t: number): void {
     const x = (ent.tx + 0.5) * OW_TILE;
     const y = (ent.ty + 0.5) * OW_TILE;
     const info = TIER_INFO[ent.tier];
@@ -511,13 +539,12 @@ export function createOverworldRenderer() {
     ctx.fillText(label, x, y - 25.5);
   }
 
-  function drawPortal(ctx, portal, state, t) {
+  function drawPortal(ctx: CanvasRenderingContext2D, portal: Portal, t: number): void {
     const x = (portal.tx + 0.5) * OW_TILE;
     const y = (portal.ty + 0.5) * OW_TILE;
     const active = Boolean(portal.repaired);
     const pulse = 0.8 + 0.2 * Math.sin(t * 3.8 + portal.tx);
 
-    // Ground shadow & rune pedestal
     ctx.fillStyle = 'rgba(18, 22, 20, 0.34)';
     ctx.beginPath();
     ctx.ellipse(x, y + 11, 24, 9.5, 0, 0, Math.PI * 2);
@@ -544,7 +571,6 @@ export function createOverworldRenderer() {
       }
     }
 
-    // Twin stone arch pillars
     ctx.fillStyle = active ? '#8798a3' : '#6c7379';
     ctx.beginPath();
     ctx.arc(x, y - 4, 20, Math.PI, 0, false);
@@ -557,7 +583,6 @@ export function createOverworldRenderer() {
     ctx.closePath();
     ctx.fill();
 
-    // Inner portal core (swirling teal/gold vortex when repaired, cracked dark stone when dormant)
     ctx.fillStyle = active ? '#28b8b0' : '#252c33';
     ctx.beginPath();
     ctx.ellipse(x, y - 2, 11.5, 13.5, 0, 0, Math.PI * 2);
@@ -573,7 +598,6 @@ export function createOverworldRenderer() {
       ctx.arc(x + Math.cos(t * 2.6) * 2, y - 2 + Math.sin(t * 2.6) * 2, 3.2, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      // Dormant amber crack hints
       ctx.strokeStyle = 'rgba(240, 168, 63, 0.5)';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
@@ -583,7 +607,6 @@ export function createOverworldRenderer() {
       ctx.stroke();
     }
 
-    // Compact destination badge above arch
     const targetName = ISLAND_DEFS[portal.targetIslandId]?.shortName || 'Portal';
     const badgeText = active ? `→ ${targetName}` : 'Repair';
     ctx.font = '800 9px "Nunito", system-ui, sans-serif';
@@ -598,7 +621,7 @@ export function createOverworldRenderer() {
     ctx.fillText(badgeText, x, y - 29);
   }
 
-  function drawWisp(ctx, ws, t) {
+  function drawWisp(ctx: CanvasRenderingContext2D, ws: OverworldWisp, t: number): void {
     const bob = Math.sin(t * 4.2 + ws.phase) * 4;
     const x = ws.x;
     const y = ws.y + bob;
@@ -617,14 +640,13 @@ export function createOverworldRenderer() {
     ctx.fill();
   }
 
-  function drawPlayer(ctx, state, t) {
+  function drawPlayer(ctx: CanvasRenderingContext2D, state: GameState, t: number): void {
     const p = state.player;
     const hopLift = p.hopActive ? Math.sin(Math.min(1, p.hopProgress) * Math.PI) * 24 : 0;
     const bob = p.hopActive ? 0 : p.moving ? Math.abs(Math.sin(p.walkPhase)) * 3.5 : Math.sin(t * 2.5) * 1.1;
     const x = p.x;
     const y = p.y - (p.gliding ? 7 : 0) - hopLift;
 
-    // Forage Streak golden aura at feet
     if (p.forageStreak >= 3) {
       const aPulse = 0.78 + 0.22 * Math.sin(t * 6);
       ctx.strokeStyle = `rgba(255, 216, 102, ${0.42 * aPulse})`;
@@ -634,7 +656,6 @@ export function createOverworldRenderer() {
       ctx.stroke();
     }
 
-    // Dash motion afterimage
     if (p.dashTimer > 0) {
       ctx.fillStyle = 'rgba(255, 232, 156, 0.34)';
       ctx.beginPath();
@@ -642,7 +663,6 @@ export function createOverworldRenderer() {
       ctx.fill();
     }
 
-    // Shadow
     const shScale = p.hopActive ? Math.max(0.45, 1 - hopLift / 38) : 1;
     ctx.fillStyle = 'rgba(15, 22, 16, 0.3)';
     ctx.beginPath();
@@ -714,7 +734,15 @@ export function createOverworldRenderer() {
     ctx.restore();
   }
 
-  function render(ctx, width, height, state, particles, t, isTitle = false) {
+  function render(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    state: GameState,
+    particles: ParticleSystem,
+    t: number,
+    isTitle = false
+  ): void {
     const world = state.world;
     const size = world.size || WORLD_SIZE;
     const targetX = isTitle ? (world.spawn.tx + 0.5) * OW_TILE + Math.sin(t * 0.22) * 90 : state.player.x;
@@ -746,11 +774,10 @@ export function createOverworldRenderer() {
     ctx.save();
     ctx.translate(Math.round(halfW - camX), Math.round(halfH - camY));
 
-    // 1. Terrain tiles
     for (let ty = minTy; ty <= maxTy; ty++) {
       for (let tx = minTx; tx <= maxTx; tx++) {
         const idx = tileIndex(tx, ty, size);
-        const b = world.tiles[idx];
+        const b = world.tiles[idx] as BiomeId;
         const v = world.tileVar[idx] % 3;
         const px = tx * OW_TILE;
         const py = ty * OW_TILE;
@@ -825,7 +852,6 @@ export function createOverworldRenderer() {
       }
     }
 
-    // 1b. Sunbeam Morning dappled ground shafts
     if (state.weather?.type === WEATHER_TYPES.SUNBEAM && state.weather.sunbeams) {
       for (const sb of state.weather.sunbeams) {
         if (Math.abs(sb.x - camX) > halfW + sb.r || Math.abs(sb.y - camY) > halfH + sb.r) continue;
@@ -843,7 +869,6 @@ export function createOverworldRenderer() {
       }
     }
 
-    // 1c. Chime Shrine connecting ley-lines & active timer rings
     if (world.shrines) {
       for (const sh of world.shrines) {
         const cx = (sh.tx + 0.5) * OW_TILE;
@@ -877,7 +902,6 @@ export function createOverworldRenderer() {
       }
     }
 
-    // 2. Dropped satchels
     for (const s of world.droppedSatchels) {
       const sx = (s.tx + 0.5) * OW_TILE;
       const sy = (s.ty + 0.5) * OW_TILE + Math.sin(t * 4) * 2;
@@ -894,7 +918,6 @@ export function createOverworldRenderer() {
       ctx.fillRect(sx - 4, sy - 2, 8, 3);
     }
 
-    // 2b. Starfall Shards (falling shooting stars & landed pulsing crystals)
     if (state.weather?.starfalls) {
       for (const sf of state.weather.starfalls) {
         if (sf.collected) continue;
@@ -928,7 +951,6 @@ export function createOverworldRenderer() {
       }
     }
 
-    // 3. Build placement preview halo
     if (state.placementMode && !isTitle) {
       const spot = getPlacementTile(state, state.placementMode);
       const px = spot.tx * OW_TILE;
@@ -942,7 +964,6 @@ export function createOverworldRenderer() {
       ctx.stroke();
     }
 
-    // 3b. Dash Resonance Ping expanding ring
     if (state.player.pingTimer > 0 && !isTitle) {
       const frac = 1 - state.player.pingTimer / 0.38;
       const pr = 16 + frac * state.player.pingRadius;
@@ -953,7 +974,6 @@ export function createOverworldRenderer() {
       ctx.stroke();
     }
 
-    // 4. Contextual interactable halo + auto-gather/auto-enter progress ring
     if (state.interactable && !state.placementMode && !isTitle) {
       const it = state.interactable;
       const r = 19 + Math.sin(t * 6) * 2;
@@ -975,7 +995,6 @@ export function createOverworldRenderer() {
       }
     }
 
-    // 5. Depth-sorted entities using pooled flat drawList (zero per-frame allocations!)
     drawList.length = 0;
     drawPoolCount = 0;
     for (let ty = minTy; ty <= maxTy; ty++) {
@@ -1020,19 +1039,27 @@ export function createOverworldRenderer() {
     drawList.sort(compareDrawY);
     for (let i = 0; i < drawList.length; i++) {
       const it = drawList[i];
-      if (it.kind === 0) drawResourceNode(ctx, it.ref, t, world.tiles[tileIndex(it.ref.tx, it.ref.ty, size)]);
-      else if (it.kind === 1) drawStructure(ctx, it.ref, state.hearthLevel, t);
-      else if (it.kind === 2) drawEntrance(ctx, it.ref, state, t);
-      else if (it.kind === 3) drawShrineStone(ctx, it.ref, it.ref2, t);
-      else if (it.kind === 4) drawWisp(ctx, it.ref, t);
-      else if (it.kind === 6) drawPortal(ctx, it.ref, state, t);
-      else drawPlayer(ctx, state, t);
+      if (it.kind === 0) {
+        const node = it.ref as WorldNode;
+        drawResourceNode(ctx, node, t, world.tiles[tileIndex(node.tx, node.ty, size)]);
+      } else if (it.kind === 1) {
+        drawStructure(ctx, it.ref as Structure, state.hearthLevel, t);
+      } else if (it.kind === 2) {
+        drawEntrance(ctx, it.ref as DungeonEntrance, state, t);
+      } else if (it.kind === 3 && it.ref2) {
+        drawShrineStone(ctx, it.ref as ShrineStone, it.ref2, t);
+      } else if (it.kind === 4) {
+        drawWisp(ctx, it.ref as OverworldWisp, t);
+      } else if (it.kind === 6) {
+        drawPortal(ctx, it.ref as Portal, t);
+      } else {
+        drawPlayer(ctx, state, t);
+      }
     }
 
     particles.render(ctx);
     ctx.restore();
 
-    // 6b. Breeze Gust lightweight screen-space wind ribbons
     if (state.weather?.type === WEATHER_TYPES.BREEZE) {
       const wx = state.weather.windX;
       const wy = state.weather.windY;
@@ -1049,7 +1076,6 @@ export function createOverworldRenderer() {
       }
     }
 
-    // 6c. Lightweight island climate atmosphere (snow flecks on cold islands, warm dust motes on hot islands)
     if (world.climate === 'cold') {
       ctx.fillStyle = 'rgba(240, 250, 255, 0.55)';
       for (let i = 0; i < 20; i++) {
@@ -1070,7 +1096,6 @@ export function createOverworldRenderer() {
       }
     }
 
-    // 7. Day/night tint + 0.5x radial fire/lantern/shrine/starfall light cutouts
     if (lightCanvas && lightCtx) {
       const dayCurve = Math.cos((state.timeOfDay - 0.5) * Math.PI * 2);
       const duskWarmth = Math.max(0, 1 - Math.abs(Math.abs(dayCurve) - 0.15) * 3.5);
@@ -1095,7 +1120,7 @@ export function createOverworldRenderer() {
         lightCtx.fillRect(0, 0, lw, lh);
 
         lightCtx.globalCompositeOperation = 'destination-out';
-        const punchLight = (wx, wy, rad) => {
+        const punchLight = (wx: number, wy: number, rad: number): void => {
           const sx = (wx - camX + halfW) * ls;
           const sy = (wy - camY + halfH) * ls;
           const sr = rad * ls;
@@ -1143,7 +1168,6 @@ export function createOverworldRenderer() {
       }
     }
 
-    // 7b. Screen-edge compass pips for off-screen active Starfall Shards
     if (state.weather?.starfalls && !isTitle) {
       for (const sf of state.weather.starfalls) {
         if (sf.collected) continue;
@@ -1163,7 +1187,6 @@ export function createOverworldRenderer() {
       }
     }
 
-    // Subtle chill vignette when warmth is low in Cozy mode (cached gradient)
     if (state.mode === 'cozy' && state.warmth < 35 && !isTitle) {
       const chill = (35 - state.warmth) / 35;
       if (!chillGrad || chillGradW !== width || chillGradH !== height) {

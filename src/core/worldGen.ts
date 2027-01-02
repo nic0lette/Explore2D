@@ -7,31 +7,45 @@
 import {
   WORLD_SIZE,
   OW_TILE,
-  SPAWN_TX,
-  SPAWN_TY,
   BIOME,
   RESOURCE,
   STRUCTURE,
   TIER_INFO
-} from './constants.js';
-import { mulberry32, hashSeed, createNoise2D, randRange, randInt } from './prng.js';
+} from './constants.ts';
+import { mulberry32, hashSeed, createNoise2D, randRange, randInt, type Rng } from './prng.ts';
+import type {
+  BfsScratch,
+  BiomeId,
+  ChimeShrine,
+  DungeonEntrance,
+  GearState,
+  IsleCenter,
+  OverworldWisp,
+  ReachabilityReport,
+  ResourceCost,
+  ResourceId,
+  Structure,
+  TierNumber,
+  WorldNode,
+  WorldState
+} from './types.ts';
 
-const DIRS_4 = [
+const DIRS_4: ReadonlyArray<readonly [number, number]> = [
   [1, 0],
   [-1, 0],
   [0, 1],
   [0, -1]
 ];
 
-export function tileIndex(tx, ty, size = WORLD_SIZE) {
+export function tileIndex(tx: number, ty: number, size = WORLD_SIZE): number {
   return ty * size + tx;
 }
 
-export function inBounds(tx, ty, size = WORLD_SIZE) {
+export function inBounds(tx: number, ty: number, size = WORLD_SIZE): boolean {
   return tx >= 0 && ty >= 0 && tx < size && ty < size;
 }
 
-export function isPassableOverworld(biome, hasBridge, gear = {}) {
+export function isPassableOverworld(biome: number, hasBridge: boolean, gear: Partial<GearState> = {}): boolean {
   if (hasBridge) return true;
   if (
     biome === BIOME.MEADOW ||
@@ -57,7 +71,15 @@ export function isPassableOverworld(biome, hasBridge, gear = {}) {
   return false;
 }
 
-export function bfsReachable(tiles, bridgeSet, startX, startY, gear, size = WORLD_SIZE, scratch = null) {
+export function bfsReachable(
+  tiles: Uint8Array,
+  bridgeSet: Set<number>,
+  startX: number,
+  startY: number,
+  gear: Partial<GearState>,
+  size = WORLD_SIZE,
+  scratch: BfsScratch | null = null
+): Uint8Array {
   const total = size * size;
   const visited = scratch?.visited || new Uint8Array(total);
   if (scratch?.visited) visited.fill(0);
@@ -93,7 +115,19 @@ export function bfsReachable(tiles, bridgeSet, startX, startY, gear, size = WORL
   return visited;
 }
 
-export function carvePath(tiles, x0, y0, x1, y1, replacementForBlock, rng, width = 1, size = WORLD_SIZE, spawnTx = size >> 1, spawnTy = size >> 1) {
+export function carvePath(
+  tiles: Uint8Array,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  replacementForBlock: BiomeId | 'biome',
+  rng: Rng,
+  width = 1,
+  size = WORLD_SIZE,
+  spawnTx = size >> 1,
+  spawnTy = size >> 1
+): void {
   const scale = size / WORLD_SIZE;
   const meadowR = 19 * scale;
   const groveR = 31 * scale;
@@ -133,7 +167,7 @@ export function carvePath(tiles, x0, y0, x1, y1, replacementForBlock, rng, width
   }
 }
 
-export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
+export function generateOverworld(seedInput: string = 'hearth-1', opts: { size?: number } = {}): WorldState {
   const seed = String(seedInput || 'hearth-1');
   const seedNum = hashSeed(seed);
   const size = Math.max(64, Math.floor(opts?.size || WORLD_SIZE));
@@ -154,7 +188,7 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
   // Pick 2 drift isle angles in the outer corners/sides for Tier 4 Sky Vaults
   const baseAngle = rng() * Math.PI * 2;
   const isleAngles = [baseAngle, baseAngle + Math.PI + randRange(rng, -0.35, 0.35)];
-  const isleCenters = isleAngles.map((ang) => ({
+  const isleCenters: IsleCenter[] = isleAngles.map((ang) => ({
     x: Math.round(spawnTx + Math.cos(ang) * (40.5 * scale)),
     y: Math.round(spawnTy + Math.sin(ang) * (40.5 * scale)),
     ang
@@ -186,7 +220,6 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
       } else if (r < groveR) {
         tiles[idx] = BIOME.GROVE;
       } else if (r < ridgeR) {
-        // Natural rocky ridge separating Grove and Highlands (crossable via CLIFF_LEDGE ramps)
         tiles[idx] = BIOME.CHASM;
       } else if (r < highlandR) {
         tiles[idx] = BIOME.HIGHLANDS;
@@ -261,7 +294,6 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
     const yInner = Math.round(spawnTy + Math.sin(ang) * (26 * scale));
     const xOuter = Math.round(spawnTx + Math.cos(ang) * (35 * scale));
     const yOuter = Math.round(spawnTy + Math.sin(ang) * (35 * scale));
-    // Walk radially and convert CHASM ridge to CLIFF_LEDGE
     const steps = Math.max(16, Math.round(16 * scale));
     for (let s = 0; s <= steps; s++) {
       const t = s / steps;
@@ -296,7 +328,6 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
         }
       }
     }
-    // Create WIND_CHASM bridge corridor from Highlands edge (dist ~33 * scale) to isle center
     const hx = Math.round(spawnTx + Math.cos(ic.ang) * (33.5 * scale));
     const hy = Math.round(spawnTy + Math.sin(ic.ang) * (33.5 * scale));
     const steps = Math.max(16, Math.round(16 * scale));
@@ -317,7 +348,6 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
         }
       }
     }
-    // Make sure launch pad on Highlands side is solid Highlands
     for (let oy = -1; oy <= 1; oy++) {
       for (let ox = -1; ox <= 1; ox++) {
         const tx = hx + ox;
@@ -329,10 +359,15 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
     }
   }
 
-  // Ensure continuous walkable Meadow/Grove land inside radius 30 * scale around spawn for non-water gaps
-  const entrances = [];
+  const entrances: DungeonEntrance[] = [];
 
-  function findEntranceSpot(preferredBiome, minDist, maxDist, minSepFromExisting, targetAngle = null) {
+  function findEntranceSpot(
+    preferredBiome: BiomeId,
+    minDist: number,
+    maxDist: number,
+    minSepFromExisting: number,
+    targetAngle: number | null = null
+  ): { tx: number; ty: number } {
     for (let tries = 0; tries < 240; tries++) {
       const ang = targetAngle !== null && tries < 60
         ? targetAngle + randRange(rng, -0.32, 0.32)
@@ -342,7 +377,6 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
       const ty = Math.round(spawnTy + Math.sin(ang) * dist);
       if (!inBounds(tx, ty, size) || tx < 4 || ty < 4 || tx > size - 5 || ty > size - 5) continue;
       if (tiles[tileIndex(tx, ty, size)] !== preferredBiome) continue;
-      // Ensure 3x3 patch around entrance is open solid biome
       let clear = true;
       for (let oy = -1; oy <= 1; oy++) {
         for (let ox = -1; ox <= 1; ox++) {
@@ -355,7 +389,6 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
       if (!farEnough) continue;
       return { tx, ty };
     }
-    // Fallback deterministic spot forced to preferredBiome
     const ang = targetAngle ?? rng() * Math.PI * 2;
     const dist = (minDist + maxDist) * 0.5;
     const tx = Math.max(5, Math.min(size - 6, Math.round(spawnTx + Math.cos(ang) * dist)));
@@ -368,7 +401,6 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
     return { tx, ty };
   }
 
-  // Place 3 Tier-1 Meadow Burrows
   for (let i = 0; i < 3; i++) {
     const ang = baseAngle + i * ((Math.PI * 2) / 3) + randRange(rng, -0.25, 0.25);
     const spot = findEntranceSpot(BIOME.MEADOW, 9.5 * scale, 16.5 * scale, 9 * scale, ang);
@@ -382,7 +414,6 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
     });
   }
 
-  // Place 3 Tier-2 Dim Grottos
   for (let i = 0; i < 3; i++) {
     const ang = baseAngle + Math.PI / 3 + i * ((Math.PI * 2) / 3) + randRange(rng, -0.25, 0.25);
     const spot = findEntranceSpot(BIOME.GROVE, 21.5 * scale, 27.5 * scale, 12 * scale, ang);
@@ -396,7 +427,6 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
     });
   }
 
-  // Place 2 Tier-3 Echo Spires (Highlands)
   for (let i = 0; i < 2; i++) {
     const ang = isleCenters[i].ang + randRange(rng, -0.55, 0.55);
     const spot = findEntranceSpot(BIOME.HIGHLANDS, 33 * scale, 37.5 * scale, 16 * scale, ang);
@@ -410,12 +440,11 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
     });
   }
 
-  // Place 1-2 Tier-4 Sky Vaults (Drift Isles)
   const t4Count = rng() < 0.65 ? 2 : 1;
   for (let i = 0; i < t4Count; i++) {
     const ic = isleCenters[i];
-    let tx = ic.x;
-    let ty = ic.y;
+    const tx = ic.x;
+    const ty = ic.y;
     for (let oy = -1; oy <= 1; oy++) {
       for (let ox = -1; ox <= 1; ox++) {
         if (inBounds(tx + ox, ty + oy, size)) {
@@ -434,13 +463,12 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
   }
 
   // 6. BFS Reachability verification & natural path carving where needed
-  const emptyBridges = new Set();
-  const bfsScratch = {
+  const emptyBridges = new Set<number>();
+  const bfsScratch: BfsScratch = {
     queueX: new Int16Array(total),
     queueY: new Int16Array(total)
   };
 
-  // Tier 1 & Tier 2 must be reachable on foot with 0 gear
   const reach0 = bfsReachable(tiles, emptyBridges, spawnTx, spawnTy, {}, size, bfsScratch);
   let carved0 = false;
   for (const e of entrances) {
@@ -453,7 +481,6 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
     bfsReachable(tiles, emptyBridges, spawnTx, spawnTy, {}, size, { ...bfsScratch, visited: reach0 });
   }
 
-  // Tier 3 must be reachable with wall_gloves
   const reachGloves = bfsReachable(tiles, emptyBridges, spawnTx, spawnTy, { wall_gloves: true }, size, bfsScratch);
   let carvedGloves = false;
   for (const e of entrances) {
@@ -466,7 +493,6 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
     bfsReachable(tiles, emptyBridges, spawnTx, spawnTy, { wall_gloves: true }, size, { ...bfsScratch, visited: reachGloves });
   }
 
-  // Tier 4 must be reachable with wall_gloves + glider
   const reachGlider = bfsReachable(tiles, emptyBridges, spawnTx, spawnTy, { wall_gloves: true, glider: true }, size, bfsScratch);
   let carvedGlider = false;
   for (const e of entrances) {
@@ -480,7 +506,7 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
   }
 
   // 7. Place Starter Hearth structure
-  const structures = [
+  const structures: Structure[] = [
     {
       id: 'hearth-spawn',
       type: STRUCTURE.HEARTH,
@@ -491,8 +517,8 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
   ];
 
   // 8. Populate resource nodes & decorative flora
-  const nodes = [];
-  const occupied = new Set();
+  const nodes: WorldNode[] = [];
+  const occupied = new Set<number>();
   occupied.add(tileIndex(spawnTx, spawnTy, size));
   for (const e of entrances) {
     for (let oy = -1; oy <= 1; oy++) {
@@ -503,7 +529,7 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
   }
 
   let nodeSeq = 1;
-  function tryAddNode(tx, ty, type, amount = 1) {
+  function tryAddNode(tx: number, ty: number, type: ResourceId, amount = 1): boolean {
     if (!inBounds(tx, ty, size)) return false;
     const idx = tileIndex(tx, ty, size);
     if (occupied.has(idx)) return false;
@@ -525,8 +551,7 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
     return true;
   }
 
-  // Guaranteed lush starter ring around spawn (within 13 tiles)
-  const starterQuota = [
+  const starterQuota: ReadonlyArray<readonly [ResourceId, number]> = [
     [RESOURCE.WOOD, 14],
     [RESOURCE.STONE, 11],
     [RESOURCE.BERRY, 11],
@@ -548,7 +573,6 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
     }
   }
 
-  // Biome scatter
   for (let ty = 2; ty < size - 2; ty++) {
     for (let tx = 2; tx < size - 2; tx++) {
       const idx = tileIndex(tx, ty, size);
@@ -581,7 +605,6 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
     }
   }
 
-  // Ensure at least 2 reachable Quartz nodes exist in Grove for early taste
   let groveQuartz = 0;
   for (const n of nodes) {
     if (n.type === RESOURCE.CRYSTAL && tiles[tileIndex(n.tx, n.ty, size)] === BIOME.GROVE && reach0[tileIndex(n.tx, n.ty, size)]) {
@@ -598,21 +621,29 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
     }
   }
 
-  // 9. Place 4 Overworld Chime Shrines (3 resonant stones spaced 3–5 tiles apart)
-  const shrineSpecs = [
+  // 9. Place 4 Overworld Chime Shrines
+  const shrineSpecs: Array<{
+    id: string;
+    biome: BiomeId;
+    tier: TierNumber;
+    reach: Uint8Array;
+    minD: number;
+    maxD: number;
+    reward: ResourceCost;
+  }> = [
     { id: 'shrine-meadow', biome: BIOME.MEADOW, tier: 1, reach: reach0, minD: 8 * scale, maxD: 16 * scale, reward: { [RESOURCE.CRYSTAL]: 2, [RESOURCE.AMBER_SHARD]: 1, [RESOURCE.MOSS]: 2 } },
     { id: 'shrine-grove', biome: BIOME.GROVE, tier: 2, reach: reach0, minD: 20 * scale, maxD: 28 * scale, reward: { [RESOURCE.CRYSTAL]: 2, [RESOURCE.AMBER_SHARD]: 1, [RESOURCE.FIBER]: 3 } },
     { id: 'shrine-highlands', biome: BIOME.HIGHLANDS, tier: 3, reach: reachGloves, minD: 32.5 * scale, maxD: 37.5 * scale, reward: { [RESOURCE.CRYSTAL]: 3, [RESOURCE.STONE]: 3, [RESOURCE.MOSS]: 2 } },
     { id: 'shrine-drift', biome: BIOME.DRIFT_ISLES, tier: 4, reach: reachGlider, minD: 37 * scale, maxD: 43 * scale, reward: { [RESOURCE.CRYSTAL]: 3, [RESOURCE.BERRY]: 3, [RESOURCE.MOSS]: 3 } }
   ];
-  const shrines = [];
-  const shrineOccupied = new Set();
+  const shrines: ChimeShrine[] = [];
+  const shrineOccupied = new Set<number>();
   for (const e of entrances) {
     shrineOccupied.add(tileIndex(e.tx, e.ty, size));
   }
   shrineOccupied.add(tileIndex(spawnTx, spawnTy, size));
 
-  function canPlaceShrineStone(tx, ty, reachMap) {
+  function canPlaceShrineStone(tx: number, ty: number, reachMap: Uint8Array): boolean {
     if (!inBounds(tx, ty, size) || tx < 3 || ty < 3 || tx > size - 4 || ty > size - 4) return false;
     const idx = tileIndex(tx, ty, size);
     if (!reachMap[idx]) return false;
@@ -624,7 +655,7 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
     return true;
   }
 
-  function hasCleanShrineSpan(a, b, reachMap) {
+  function hasCleanShrineSpan(a: { tx: number; ty: number }, b: { tx: number; ty: number }, reachMap: Uint8Array): boolean {
     const steps = 8;
     for (let i = 1; i < steps; i++) {
       const f = i / steps;
@@ -636,9 +667,10 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
   }
 
   for (const spec of shrineSpecs) {
-    let stones = null;
+    let stones: Array<{ tx: number; ty: number; lit: boolean }> | null = null;
     for (let tries = 0; tries < 260 && !stones; tries++) {
-      let cx, cy;
+      let cx: number;
+      let cy: number;
       if (spec.biome === BIOME.DRIFT_ISLES) {
         const ic = isleCenters[tries % isleCenters.length];
         cx = ic.x + randInt(rng, -2, 2);
@@ -672,13 +704,12 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
       if (ok) stones = pts;
     }
     if (!stones) {
-      // Guaranteed fallback: pick 3 nearby valid tiles in reach map near anchor
       const anchor = spec.biome === BIOME.DRIFT_ISLES
         ? isleCenters[0]
-        : entrances.find((e) => e.tier === spec.tier) || { x: spawnTx + 8, y: spawnTy };
-      const ax = anchor.x ?? anchor.tx;
-      const ay = anchor.y ?? anchor.ty;
-      const cands = [];
+        : entrances.find((e) => e.tier === spec.tier) || { tx: spawnTx + 8, ty: spawnTy };
+      const ax = 'x' in anchor ? anchor.x : anchor.tx;
+      const ay = 'y' in anchor ? anchor.y : anchor.ty;
+      const cands: Array<{ tx: number; ty: number }> = [];
       for (let oy = -6; oy <= 6; oy++) {
         for (let ox = -6; ox <= 6; ox++) {
           const tx = ax + ox;
@@ -699,7 +730,6 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
       for (const st of stones) {
         const sIdx = tileIndex(st.tx, st.ty, size);
         shrineOccupied.add(sIdx);
-        // Clear any node directly sitting on a shrine stone so visuals stay clean
         const existingIdx = nodes.findIndex((n) => n.tx === st.tx && n.ty === st.ty);
         if (existingIdx !== -1) nodes.splice(existingIdx, 1);
       }
@@ -720,9 +750,9 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
     }
   }
 
-  // 10. Populate 10 roaming cozy wisps (8 Ember Wisps + 2 Guide Wisps)
-  const wisps = [];
-  const wispSpecs = [
+  // 10. Populate 10 roaming cozy wisps
+  const wisps: OverworldWisp[] = [];
+  const wispSpecs: Array<{ kind: 'guide' | 'ember'; minD: number; maxD: number; reach: Uint8Array }> = [
     { kind: 'guide', minD: 5 * scale, maxD: 12 * scale, reach: reach0 },
     { kind: 'guide', minD: 14 * scale, maxD: 24 * scale, reach: reach0 },
     { kind: 'ember', minD: 5 * scale, maxD: 14 * scale, reach: reach0 },
@@ -766,7 +796,6 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
     });
   }
 
-  // Reveal initial clearing around spawn
   for (let oy = -10; oy <= 10; oy++) {
     for (let ox = -10; ox <= 10; ox++) {
       const tx = spawnTx + ox;
@@ -777,8 +806,7 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
     }
   }
 
-  // Index structures and nodes for fast lookups
-  const nodeAt = new Map();
+  const nodeAt = new Map<number, WorldNode>();
   for (const n of nodes) {
     nodeAt.set(tileIndex(n.tx, n.ty, size), n);
   }
@@ -810,10 +838,10 @@ export function generateOverworld(seedInput = 'hearth-1', opts = {}) {
   };
 }
 
-export function getWorldReachabilityReport(world) {
+export function getWorldReachabilityReport(world: WorldState): ReachabilityReport {
   const size = world.size || WORLD_SIZE;
   const total = size * size;
-  const scratch = {
+  const scratch: BfsScratch = {
     queueX: new Int16Array(total),
     queueY: new Int16Array(total)
   };
@@ -844,7 +872,9 @@ export function getWorldReachabilityReport(world) {
   const starterCounts = { wood: 0, stone: 0, berry: 0, fiber: 0, moss: 0 };
   for (const n of world.nodes) {
     if (Math.hypot(n.tx - world.spawn.tx, n.ty - world.spawn.ty) <= 14) {
-      if (starterCounts[n.type] !== undefined) starterCounts[n.type] += n.amount;
+      if (n.type in starterCounts) {
+        starterCounts[n.type as keyof typeof starterCounts] += n.amount;
+      }
     }
   }
 

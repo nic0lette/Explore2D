@@ -7,8 +7,8 @@
  */
 
 import assert from 'node:assert/strict';
-import { createGameState } from '../src/core/gameState.js';
-import { generateDriftCave, stepDriftCave } from '../src/core/driftDungeon.js';
+import { createGameState } from '../src/core/gameState.ts';
+import { generateDriftCave, stepDriftCave } from '../src/core/driftDungeon.ts';
 
 const NUM_SEEDS = 40;
 const DT = 1 / 60;

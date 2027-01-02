@@ -1,9 +1,5 @@
 /**
  * Top-down 2D overworld simulation.
- * Handles movement, Drift Dash, Brook-Hop, Harvest Sweep, Forage Streaks,
- * circle-vs-tile collision, contextual interaction, Wind Chime Posts,
- * Chime Shrines, roaming Ember/Guide Wisps, dynamic Weather & Starfall Night,
- * Hearth aura tiers, fog-of-war, and cozy rescues.
  */
 
 import {
@@ -18,23 +14,45 @@ import {
   TIER_INFO,
   HEARTH_TIERS,
   WEATHER_TYPES
-} from './constants.js';
-import { getNextHearthUpgrade, canAfford } from './recipes.js';
-import { ISLAND_DEFS } from './islands.js';
-import { tileIndex, inBounds, isPassableOverworld } from './worldGen.js';
-import { hashSeed, mulberry32 } from './prng.js';
+} from './constants.ts';
+import { getNextHearthUpgrade, canAfford } from './recipes.ts';
+import { ISLAND_DEFS } from './islands.ts';
+import { tileIndex, inBounds, isPassableOverworld } from './worldGen.ts';
+import { hashSeed, mulberry32 } from './prng.ts';
+import type {
+  BiomeId,
+  ChimeShrine,
+  DayPhase,
+  GameEvent,
+  GameState,
+  GearState,
+  InputSnapshot,
+  Interactable,
+  PlacementSpot,
+  ResourceCost,
+  ResourceId,
+  ShrineStone,
+  Structure,
+  StructureType,
+  WorldNode,
+  WorldState
+} from './types.ts';
 
-export function getDayPhase(timeOfDay) {
-  // 0.0 midnight, 0.25 dawn/morning, 0.5 noon, 0.75 dusk, 1.0 midnight
+export function getDayPhase(timeOfDay: number): DayPhase {
   if (timeOfDay >= 0.22 && timeOfDay < 0.68) return 'day';
   if ((timeOfDay >= 0.68 && timeOfDay < 0.80) || (timeOfDay >= 0.16 && timeOfDay < 0.22)) return 'dusk';
   return 'night';
 }
 
-export function isNearLitFire(world, px, py, hearthLevelOrRadius = null) {
+export function isNearLitFire(
+  world: WorldState,
+  px: number,
+  py: number,
+  hearthLevelOrRadius: number | null = null
+): Structure | ChimeShrine | null {
   for (const st of world.structures) {
     if (st.type === STRUCTURE.HEARTH || st.type === STRUCTURE.CAMPFIRE) {
-      let radiusTiles = SURVIVAL.FIRE_AURA_TILES;
+      let radiusTiles: number = SURVIVAL.FIRE_AURA_TILES;
       if (st.type === STRUCTURE.HEARTH && typeof hearthLevelOrRadius === 'number') {
         radiusTiles = HEARTH_TIERS[hearthLevelOrRadius]?.aura || HEARTH_TIERS[1].aura;
       } else if (typeof hearthLevelOrRadius === 'number' && hearthLevelOrRadius > 4.5) {
@@ -45,7 +63,6 @@ export function isNearLitFire(world, px, py, hearthLevelOrRadius = null) {
       if (Math.hypot(px - fx, py - fy) <= radiusTiles * OW_TILE) return st;
     }
   }
-  // Solved Chime Shrines also radiate a gentle warm harmony aura
   if (world.shrines) {
     for (const sh of world.shrines) {
       if (!sh.solved) continue;
@@ -57,7 +74,7 @@ export function isNearLitFire(world, px, py, hearthLevelOrRadius = null) {
   return null;
 }
 
-export function revealFog(world, tx, ty, radius = OW_PLAYER.DISCOVER_RADIUS) {
+export function revealFog(world: WorldState, tx: number, ty: number, radius: number = OW_PLAYER.DISCOVER_RADIUS): void {
   const size = world.size || WORLD_SIZE;
   const r2 = radius * radius;
   const rCeil = Math.ceil(radius);
@@ -77,15 +94,21 @@ export function revealFog(world, tx, ty, radius = OW_PLAYER.DISCOVER_RADIUS) {
   }
 }
 
-export function getBiomeAt(world, px, py) {
+export function getBiomeAt(world: WorldState, px: number, py: number): BiomeId {
   const size = world.size || WORLD_SIZE;
   const tx = Math.floor(px / OW_TILE);
   const ty = Math.floor(py / OW_TILE);
   if (!inBounds(tx, ty, size)) return BIOME.CHASM;
-  return world.tiles[tileIndex(tx, ty, size)];
+  return world.tiles[tileIndex(tx, ty, size)] as BiomeId;
 }
 
-export function canStandAtWorldPos(world, px, py, radius, gear) {
+export function canStandAtWorldPos(
+  world: WorldState,
+  px: number,
+  py: number,
+  radius: number,
+  gear: Partial<GearState>
+): boolean {
   const size = world.size || WORLD_SIZE;
   const minTx = Math.floor((px - radius) / OW_TILE);
   const maxTx = Math.floor((px + radius) / OW_TILE);
@@ -98,7 +121,6 @@ export function canStandAtWorldPos(world, px, py, radius, gear) {
       const idx = tileIndex(tx, ty, size);
       const biome = world.tiles[idx];
       if (!isPassableOverworld(biome, world.bridgeTiles.has(idx), gear)) {
-        // Circle vs tile rect check for crisp sliding
         const rx = Math.max(tx * OW_TILE, Math.min(px, (tx + 1) * OW_TILE));
         const ry = Math.max(ty * OW_TILE, Math.min(py, (ty + 1) * OW_TILE));
         const dx = px - rx;
@@ -112,7 +134,7 @@ export function canStandAtWorldPos(world, px, py, radius, gear) {
   return true;
 }
 
-export function isInsideSunbeam(state, px, py) {
+export function isInsideSunbeam(state: GameState, px: number, py: number): boolean {
   const beams = state.weather?.sunbeams;
   if (!beams || state.weather?.type !== WEATHER_TYPES.SUNBEAM) return false;
   for (const sb of beams) {
@@ -121,7 +143,7 @@ export function isInsideSunbeam(state, px, py) {
   return false;
 }
 
-export function getMasteryBonusSpeed(state) {
+export function getMasteryBonusSpeed(state: GameState): number {
   if (!state.caveMastery) return 1.0;
   let threeStars = 0;
   for (const m of Object.values(state.caveMastery)) {
@@ -130,10 +152,12 @@ export function getMasteryBonusSpeed(state) {
   return 1 + Math.min(0.15, threeStars * 0.015);
 }
 
-/**
- * Shared harvest function used by proximity auto-gather, manual action, and Dash Harvest Sweep.
- */
-export function gatherNode(state, node, events = [], { fromDash = false } = {}) {
+export function gatherNode(
+  state: GameState,
+  node: WorldNode,
+  events: GameEvent[] = [],
+  { fromDash = false }: { fromDash?: boolean } = {}
+): { resource: ResourceId; amount: number; streak: number; bonus: number } {
   const p = state.player;
   const nx = (node.tx + 0.5) * OW_TILE;
   const ny = (node.ty + 0.5) * OW_TILE;
@@ -145,7 +169,6 @@ export function gatherNode(state, node, events = [], { fromDash = false } = {}) 
   const inBeam = isInsideSunbeam(state, nx, ny);
   if (inBeam) totalAmount *= 2;
 
-  // Forage Streak progression
   const streakWin = OW_PLAYER.FORAGE_STREAK_WINDOW * (state.gear.resonance_charm ? OW_PLAYER.FORAGE_STREAK_CHARM_MULT : 1.0);
   p.forageStreak = (p.forageTimer > 0 ? p.forageStreak : 0) + 1;
   p.forageTimer = streakWin;
@@ -187,16 +210,15 @@ export function gatherNode(state, node, events = [], { fromDash = false } = {}) 
   return { resource: node.type, amount: totalAmount, streak: p.forageStreak, bonus };
 }
 
-export function findNearestInteractable(state) {
+export function findNearestInteractable(state: GameState): Interactable | null {
   const { world, player } = state;
   const px = player.x;
   const py = player.y;
   const maxR = OW_PLAYER.INTERACT_RADIUS;
 
-  let best = null;
-  let bestDist = maxR;
+  let best: Interactable | null = null;
+  let bestDist: number = maxR;
 
-  // 1. Dropped satchel (highest priority so recovery feels effortless)
   for (const s of world.droppedSatchels) {
     const sx = (s.tx + 0.5) * OW_TILE;
     const sy = (s.ty + 0.5) * OW_TILE;
@@ -208,8 +230,7 @@ export function findNearestInteractable(state) {
   }
   if (best) return best;
 
-  // 2. Dungeon entrances & 3. Resource nodes (pick whichever is genuinely closest!)
-  let bestEnt = null;
+  let bestEnt: Extract<Interactable, { kind: 'entrance' }> | null = null;
   let bestEntDist = 40;
   for (const e of world.entrances) {
     const ex = (e.tx + 0.5) * OW_TILE;
@@ -230,8 +251,8 @@ export function findNearestInteractable(state) {
     }
   }
 
-  let bestNode = null;
-  let bestNodeDist = maxR;
+  let bestNode: Extract<Interactable, { kind: 'node' }> | null = null;
+  let bestNodeDist: number = maxR;
   const size = world.size || WORLD_SIZE;
   const ptx = Math.floor(px / OW_TILE);
   const pty = Math.floor(py / OW_TILE);
@@ -255,9 +276,8 @@ export function findNearestInteractable(state) {
   if (bestEnt && (!bestNode || bestEntDist <= bestNodeDist + 4)) return bestEnt;
   if (bestNode) return bestNode;
 
-  // 3b. Ancient Portals (repair dormant portal or travel through active portal)
   if (world.portals) {
-    let bestPortal = null;
+    let bestPortal: Extract<Interactable, { kind: 'portal_travel' | 'portal_repair' }> | null = null;
     let bestPortalDist = 46;
     for (const pt of world.portals) {
       const px0 = (pt.tx + 0.5) * OW_TILE;
@@ -289,7 +309,6 @@ export function findNearestInteractable(state) {
     if (bestPortal) return bestPortal;
   }
 
-  // 4. Waystones & Hearth/Campfires
   const waystoneCount = world.structures.filter((s) => s.type === STRUCTURE.WAYSTONE).length;
   for (const st of world.structures) {
     const sx = (st.tx + 0.5) * OW_TILE;
@@ -323,7 +342,7 @@ export function findNearestInteractable(state) {
   return best;
 }
 
-export function getPlacementTile(state, structureType) {
+export function getPlacementTile(state: GameState, structureType: StructureType): PlacementSpot {
   const { world, player } = state;
   const size = world.size || WORLD_SIZE;
   const fx = player.x + player.faceX * OW_TILE * 1.15;
@@ -331,7 +350,7 @@ export function getPlacementTile(state, structureType) {
   const tx = Math.max(1, Math.min(size - 2, Math.floor(fx / OW_TILE)));
   const ty = Math.max(1, Math.min(size - 2, Math.floor(fy / OW_TILE)));
   const idx = tileIndex(tx, ty, size);
-  const biome = world.tiles[idx];
+  const biome = world.tiles[idx] as BiomeId;
 
   let valid = false;
   if (structureType === STRUCTURE.BRIDGE) {
@@ -346,7 +365,7 @@ export function getPlacementTile(state, structureType) {
           const cy = pty + oy;
           if (!inBounds(cx, cy, size)) continue;
           const cIdx = tileIndex(cx, cy, size);
-          const cb = world.tiles[cIdx];
+          const cb = world.tiles[cIdx] as BiomeId;
           if ((cb === BIOME.WATER || cb === BIOME.CHASM) && !world.bridgeTiles.has(cIdx)) {
             const d = Math.hypot(cx + 0.5 - player.x / OW_TILE, cy + 0.5 - player.y / OW_TILE);
             if (d < bestD) {
@@ -372,24 +391,23 @@ export function getPlacementTile(state, structureType) {
     const hasStruct = world.structures.some((s) => s.tx === tx && s.ty === ty);
     const hasEnt = world.entrances.some((e) => Math.abs(e.tx - tx) <= 1 && Math.abs(e.ty - ty) <= 1);
     const hasPortal = (world.portals || []).some((p) => Math.abs(p.tx - tx) <= 1 && Math.abs(p.ty - ty) <= 1);
-    const hasNode = world.nodeAt.get(idx) && !world.nodeAt.get(idx).depleted;
+    const hasNode = Boolean(world.nodeAt.get(idx) && !world.nodeAt.get(idx)!.depleted);
     valid = isLand && !hasStruct && !hasEnt && !hasPortal && !hasNode;
   }
 
   return { tx, ty, valid, biome };
 }
 
-function getDashCooldown(state) {
-  let cd = OW_PLAYER.DASH_COOLDOWN;
+function getDashCooldown(state: GameState): number {
+  let cd: number = OW_PLAYER.DASH_COOLDOWN;
   if (state.gear.spring_boots) cd *= OW_PLAYER.DASH_BOOT_CD_MULT;
   if ((state.hearthLevel || 1) >= 3) cd *= OW_PLAYER.DASH_HEARTH3_CD_MULT;
   return cd;
 }
 
-function tryBrookHop(state, dx, dy) {
+function tryBrookHop(state: GameState, dx: number, dy: number): { x: number; y: number } | null {
   if (!state.gear.spring_boots) return null;
   const { world, player, gear } = state;
-  // Probe slightly ahead to confirm we are facing water (NOT chasm/cliff/wind)
   const aheadX = player.x + dx * OW_TILE * 0.9;
   const aheadY = player.y + dy * OW_TILE * 0.9;
   if (getBiomeAt(world, aheadX, aheadY) !== BIOME.WATER) return null;
@@ -404,7 +422,7 @@ function tryBrookHop(state, dx, dy) {
   return null;
 }
 
-function lightShrineStone(state, shrine, stone, idx, events) {
+function lightShrineStone(state: GameState, shrine: ChimeShrine, stone: ShrineStone, events: GameEvent[]): void {
   if (shrine.solved || stone.lit) return;
   stone.lit = true;
   if (shrine.activeTimer <= 0) {
@@ -422,7 +440,7 @@ function lightShrineStone(state, shrine, stone, idx, events) {
     if (state.solvedShrines) state.solvedShrines.add(shrine.id);
     if (state.stats) state.stats.shrinesSolved = (state.stats.shrinesSolved || 0) + 1;
     revealFog(state.world, shrine.tx, shrine.ty, 12);
-    for (const [res, amt] of Object.entries(shrine.reward)) {
+    for (const [res, amt] of Object.entries(shrine.reward) as Array<[ResourceId, number]>) {
       state.inventory[res] = (state.inventory[res] || 0) + amt;
     }
     state.warmth = Math.min(SURVIVAL.MAX_WARMTH, state.warmth + 20);
@@ -431,14 +449,13 @@ function lightShrineStone(state, shrine, stone, idx, events) {
   }
 }
 
-function updateWeather(state, dt, phase, events) {
+function updateWeather(state: GameState, dt: number, phase: DayPhase, events: GameEvent[]): void {
   if (!state.weather) {
     state.weather = { type: WEATHER_TYPES.CALM, timer: 32, windX: 0.8, windY: -0.6, starfalls: [], sunbeams: [] };
   }
   const w = state.weather;
   w.timer -= dt;
 
-  // Move sunbeams softly
   if (w.type === WEATHER_TYPES.SUNBEAM && w.sunbeams) {
     for (let i = 0; i < w.sunbeams.length; i++) {
       const sb = w.sunbeams[i];
@@ -447,7 +464,6 @@ function updateWeather(state, dt, phase, events) {
     }
   }
 
-  // Clear starfalls at dawn
   if (phase !== 'night' && w.starfalls && w.starfalls.length > 0) {
     w.starfalls.length = 0;
   }
@@ -460,14 +476,12 @@ function updateWeather(state, dt, phase, events) {
     w.type = WEATHER_TYPES.CALM;
     w.timer = 55 + rng() * 25;
     w.sunbeams = [];
-    // Despawn temporary firefly dusk wisps
     if (state.world.wisps) {
       state.world.wisps = state.world.wisps.filter((ws) => !ws.temp);
     }
     return;
   }
 
-  // Start a phase-appropriate dynamic sky event!
   if (phase === 'night') {
     const size = state.world.size || WORLD_SIZE;
     w.type = WEATHER_TYPES.STARFALL;
@@ -517,6 +531,8 @@ function updateWeather(state, dt, phase, events) {
           vy: 0,
           phase: rng() * Math.PI * 2,
           respawnTimer: 0,
+          guideTarget: null,
+          guideTimer: 0,
           temp: true
         });
       }
@@ -548,10 +564,14 @@ function updateWeather(state, dt, phase, events) {
   }
 }
 
-export function stepOverworld(state, dt, input = {}, events = []) {
+export function stepOverworld(
+  state: GameState,
+  dt: number,
+  input: InputSnapshot = {},
+  events: GameEvent[] = []
+): void {
   const { world, player, gear } = state;
 
-  // Decay buffs & player timers
   if (!state.buffs) state.buffs = { hearthBlessing: 0, tailwind: 0, flowElixir: 0 };
   if (state.buffs.hearthBlessing > 0) state.buffs.hearthBlessing = Math.max(0, state.buffs.hearthBlessing - dt);
   if (state.buffs.tailwind > 0) state.buffs.tailwind = Math.max(0, state.buffs.tailwind - dt);
@@ -567,7 +587,6 @@ export function stepOverworld(state, dt, input = {}, events = []) {
     }
   }
 
-  // Update resource regrowth (active-set only for O(depleted) 60Hz cost)
   if (world.depletedNodes) {
     for (const n of world.depletedNodes) {
       if (!n.depleted) {
@@ -593,7 +612,6 @@ export function stepOverworld(state, dt, input = {}, events = []) {
     }
   }
 
-  // Movement input (normalized analog vector)
   let ix = input.moveX || 0;
   let iy = input.moveY || 0;
   const mag = Math.hypot(ix, iy);
@@ -605,7 +623,6 @@ export function stepOverworld(state, dt, input = {}, events = []) {
     iy = 0;
   }
 
-  // Handle active Brook-Hop arc interpolation
   if (player.hopActive) {
     player.hopProgress += dt / 0.34;
     const t = Math.min(1, player.hopProgress);
@@ -624,7 +641,6 @@ export function stepOverworld(state, dt, input = {}, events = []) {
       }
     }
   } else {
-    // Active Verb: Drift Dash (+ Brook-Hop + Resonance Ping + Instant Harvest Sweep!)
     const wantDash = Boolean(input.pulsePressed || input.jumpPressed);
     if (wantDash && !state.placementMode && (player.dashCooldown || 0) <= 0) {
       let dx = mag >= 0.08 ? ix / mag : player.faceX || 0;
@@ -637,7 +653,7 @@ export function stepOverworld(state, dt, input = {}, events = []) {
       player.dashCooldown = getDashCooldown(state);
       if (state.stats) state.stats.dashes = (state.stats.dashes || 0) + 1;
 
-      let pingR = OW_PLAYER.PING_RADIUS;
+      let pingR: number = OW_PLAYER.PING_RADIUS;
       if (gear.lantern) pingR *= OW_PLAYER.PING_LANTERN_MULT;
       if (gear.resonance_charm) pingR *= OW_PLAYER.PING_CHARM_MULT;
       player.pingX = player.x;
@@ -662,17 +678,15 @@ export function stepOverworld(state, dt, input = {}, events = []) {
         events.push({ type: 'dash', x: player.x, y: player.y, dx, dy, pingR });
       }
 
-      // Resonance Ping interacts with nearby Shrines & wakes Guide Wisps!
       if (world.shrines) {
         for (const sh of world.shrines) {
           if (sh.solved) continue;
-          for (let si = 0; si < sh.stones.length; si++) {
-            const st = sh.stones[si];
+          for (const st of sh.stones) {
             if (st.lit) continue;
             const sx = (st.tx + 0.5) * OW_TILE;
             const sy = (st.ty + 0.5) * OW_TILE;
             if (Math.hypot(sx - player.x, sy - player.y) <= pingR * 0.72) {
-              lightShrineStone(state, sh, st, si, events);
+              lightShrineStone(state, sh, st, events);
             }
           }
         }
@@ -752,12 +766,11 @@ export function stepOverworld(state, dt, input = {}, events = []) {
       if (ntx !== player.lastTx || nty !== player.lastTy) {
         player.lastTx = ntx;
         player.lastTy = nty;
-        let discoverR = gear.lantern ? OW_PLAYER.DISCOVER_RADIUS + 2 : OW_PLAYER.DISCOVER_RADIUS;
+        let discoverR: number = gear.lantern ? OW_PLAYER.DISCOVER_RADIUS + 2 : OW_PLAYER.DISCOVER_RADIUS;
         if (state.weather?.type === WEATHER_TYPES.BREEZE) discoverR += 2;
         revealFog(world, ntx, nty, discoverR);
       }
 
-      // Instant Harvest Sweep during Drift Dash!
       if (player.dashTimer > 0) {
         for (let oy = -1; oy <= 1; oy++) {
           for (let ox = -1; ox <= 1; ox++) {
@@ -777,13 +790,12 @@ export function stepOverworld(state, dt, input = {}, events = []) {
     }
   }
 
-  // Wind Chime Post tailwind + instant dash reset
   for (const st of world.structures) {
     if (st.type !== STRUCTURE.WIND_CHIME) continue;
-    if (st.chimeCd > 0) st.chimeCd = Math.max(0, st.chimeCd - dt);
+    if ((st.chimeCd || 0) > 0) st.chimeCd = Math.max(0, (st.chimeCd || 0) - dt);
     const sx = (st.tx + 0.5) * OW_TILE;
     const sy = (st.ty + 0.5) * OW_TILE;
-    if (st.chimeCd <= 0 && Math.hypot(player.x - sx, player.y - sy) <= OW_PLAYER.WIND_CHIME_RADIUS_TILES * OW_TILE) {
+    if ((st.chimeCd || 0) <= 0 && Math.hypot(player.x - sx, player.y - sy) <= OW_PLAYER.WIND_CHIME_RADIUS_TILES * OW_TILE) {
       st.chimeCd = 3.2;
       state.buffs.tailwind = OW_PLAYER.TAILWIND_DURATION;
       player.dashCooldown = 0;
@@ -791,7 +803,6 @@ export function stepOverworld(state, dt, input = {}, events = []) {
     }
   }
 
-  // Update Chime Shrines (touching lights stones; timer resets gently if expired)
   if (world.shrines) {
     for (const sh of world.shrines) {
       if (sh.solved) continue;
@@ -802,19 +813,17 @@ export function stepOverworld(state, dt, input = {}, events = []) {
           for (const st of sh.stones) st.lit = false;
         }
       }
-      for (let si = 0; si < sh.stones.length; si++) {
-        const st = sh.stones[si];
+      for (const st of sh.stones) {
         if (st.lit) continue;
         const sx = (st.tx + 0.5) * OW_TILE;
         const sy = (st.ty + 0.5) * OW_TILE;
         if (Math.hypot(player.x - sx, player.y - sy) <= 28) {
-          lightShrineStone(state, sh, st, si, events);
+          lightShrineStone(state, sh, st, events);
         }
       }
     }
   }
 
-  // Update roaming Wisps (Ember + Guide Wisps)
   if (world.wisps) {
     for (const ws of world.wisps) {
       if (ws.respawnTimer > 0) {
@@ -827,8 +836,7 @@ export function stepOverworld(state, dt, input = {}, events = []) {
 
       if (ws.kind === 'guide' && (ws.guideTimer > 0 || Math.hypot(player.x - ws.x, player.y - ws.y) < 120)) {
         if (ws.guideTimer > 0) ws.guideTimer = Math.max(0, ws.guideTimer - dt);
-        // Point toward nearest undiscovered cave, unsolved shrine, or starfall shard
-        let best = null;
+        let best: { x: number; y: number } | null = null;
         let bestD = Infinity;
         for (const e of world.entrances) {
           if (state.clearedDungeons.has(e.id)) continue;
@@ -866,7 +874,7 @@ export function stepOverworld(state, dt, input = {}, events = []) {
         const mult = state.weather?.type === WEATHER_TYPES.FIREFLIES ? 2 : 1;
         state.warmth = Math.min(SURVIVAL.MAX_WARMTH, state.warmth + 12 * mult);
         state.energy = Math.min(SURVIVAL.MAX_ENERGY, state.energy + 14 * mult);
-        const res = ws.kind === 'guide' ? RESOURCE.CRYSTAL : (state.weather?.type === WEATHER_TYPES.FIREFLIES ? RESOURCE.MOSS : RESOURCE.BERRY);
+        const res: ResourceId = ws.kind === 'guide' ? RESOURCE.CRYSTAL : (state.weather?.type === WEATHER_TYPES.FIREFLIES ? RESOURCE.MOSS : RESOURCE.BERRY);
         state.inventory[res] = (state.inventory[res] || 0) + 1;
         if (player.forageTimer > 0) player.forageTimer = Math.max(player.forageTimer, OW_PLAYER.FORAGE_STREAK_WINDOW);
         if (state.stats) state.stats.wispsCaught = (state.stats.wispsCaught || 0) + 1;
@@ -882,7 +890,6 @@ export function stepOverworld(state, dt, input = {}, events = []) {
     }
   }
 
-  // Update Starfall Shards
   if (state.weather?.starfalls) {
     for (const sf of state.weather.starfalls) {
       if (sf.collected) continue;
@@ -902,7 +909,6 @@ export function stepOverworld(state, dt, input = {}, events = []) {
     }
   }
 
-  // Advance day/night clock & weather
   const prevPhase = getDayPhase(state.timeOfDay);
   state.timeOfDay += dt / SURVIVAL.DAY_LENGTH_SEC;
   if (state.timeOfDay >= 1) {
@@ -923,7 +929,7 @@ export function stepOverworld(state, dt, input = {}, events = []) {
   player.nearFire = Boolean(nearFire);
 
   if (state.mode === 'cozy') {
-    let coldDrain =
+    let coldDrain: number =
       phase === 'day'
         ? SURVIVAL.WARMTH_DRAIN_DAY
         : phase === 'dusk'
@@ -974,7 +980,7 @@ export function stepOverworld(state, dt, input = {}, events = []) {
       } else {
         state.warmth = Math.max(0, state.warmth - coldDrain * dt);
       }
-      let eDrain = player.moving ? SURVIVAL.ENERGY_DRAIN_MOVE : SURVIVAL.ENERGY_DRAIN_IDLE;
+      let eDrain: number = player.moving ? SURVIVAL.ENERGY_DRAIN_MOVE : SURVIVAL.ENERGY_DRAIN_IDLE;
       if ((biomeNow === BIOME.DUNES || biomeNow === BIOME.CANYON) && phase === 'day') {
         eDrain *= SURVIVAL.HEAT_ENERGY_DRAIN_MULT;
       } else if (biomeNow === BIOME.OASIS) {
@@ -988,7 +994,6 @@ export function stepOverworld(state, dt, input = {}, events = []) {
       }
     }
 
-    // Gentle peaceful rescue if totally chilled/exhausted (never lose gear or relics!)
     if (state.warmth <= 0 || state.energy <= 0) {
       performCozyRescue(state, events, 'dozed_off');
     }
@@ -999,7 +1004,6 @@ export function stepOverworld(state, dt, input = {}, events = []) {
 
   state.interactable = findNearestInteractable(state);
 
-  // Cozy proximity auto-gather & auto-enter (halves gather wait during Forage Streak!)
   const lock = player.autoExitLock;
   if (lock) {
     if (Math.hypot(player.x - lock.x, player.y - lock.y) >= OW_PLAYER.REENTER_CLEAR_DIST) {
@@ -1013,32 +1017,33 @@ export function stepOverworld(state, dt, input = {}, events = []) {
     inter &&
     (inter.kind === 'node' || inter.kind === 'satchel' || (inter.kind === 'entrance' && !entranceLocked));
 
-  if (allowAuto) {
-    const key = inter.kind === 'entrance' ? `ent:${inter.target.id}` : inter.kind === 'node' ? `node:${inter.target.id}` : `sat:${inter.target.id}`;
+  if (allowAuto && inter) {
+    const autoKind = inter.kind as 'node' | 'satchel' | 'entrance';
+    const key = autoKind === 'entrance' ? `ent:${inter.target.id}` : autoKind === 'node' ? `node:${inter.target.id}` : `sat:${inter.target.id}`;
     const duration =
-      inter.kind === 'satchel'
+      autoKind === 'satchel'
         ? OW_PLAYER.AUTO_SATCHEL_SEC
-        : inter.kind === 'node'
+        : autoKind === 'node'
           ? (player.forageStreak > 0 ? OW_PLAYER.STREAK_GATHER_SEC : OW_PLAYER.AUTO_GATHER_SEC)
           : OW_PLAYER.AUTO_ENTER_SEC;
     if (!player.autoInteract || player.autoInteract.key !== key) {
-      player.autoInteract = { key, progress: 0, x: inter.x, y: inter.y, kind: inter.kind };
+      player.autoInteract = { key, progress: 0, x: inter.x, y: inter.y, kind: autoKind };
     }
     player.autoInteract.x = inter.x;
     player.autoInteract.y = inter.y;
     player.autoInteract.progress += dt / duration;
     if (player.autoInteract.progress >= 1) {
       player.autoInteract = null;
-      events.push({ type: 'auto_interact', kind: inter.kind, x: inter.x, y: inter.y });
+      events.push({ type: 'auto_interact', kind: autoKind, x: inter.x, y: inter.y });
     }
   } else {
     player.autoInteract = null;
   }
 }
 
-export function performCozyRescue(state, events, reason = 'dozed_off') {
+export function performCozyRescue(state: GameState, events: GameEvent[], reason = 'dozed_off'): void {
   const { world, player } = state;
-  const dropped = {};
+  const dropped: ResourceCost = {};
   if ((state.inventory[RESOURCE.WOOD] || 0) >= 6) {
     dropped[RESOURCE.WOOD] = 2;
     state.inventory[RESOURCE.WOOD] -= 2;
@@ -1057,7 +1062,7 @@ export function performCozyRescue(state, events, reason = 'dozed_off') {
     });
   }
 
-  let nearestFire = null;
+  let nearestFire: Structure | null = null;
   let bestD = Infinity;
   for (const st of world.structures) {
     if (st.type === STRUCTURE.HEARTH || st.type === STRUCTURE.CAMPFIRE) {

@@ -3,7 +3,14 @@
  * Shared between browser runtime and Node.js headless simulations.
  */
 
-export function hashSeed(input) {
+export type Rng = () => number;
+
+export interface Noise2D {
+  value: (x: number, y: number) => number;
+  fbm: (x: number, y: number, octaves?: number, lacunarity?: number, gain?: number) => number;
+}
+
+export function hashSeed(input: string | number | null | undefined): number {
   if (typeof input === 'number' && Number.isFinite(input)) {
     return (input >>> 0) || 1;
   }
@@ -16,9 +23,9 @@ export function hashSeed(input) {
   return (h >>> 0) || 1;
 }
 
-export function mulberry32(seed) {
+export function mulberry32(seed: string | number | null | undefined): Rng {
   let a = hashSeed(seed);
-  return function next() {
+  return function next(): number {
     a |= 0;
     a = (a + 0x6d2b79f5) | 0;
     let t = Math.imul(a ^ (a >>> 15), 1 | a);
@@ -27,20 +34,20 @@ export function mulberry32(seed) {
   };
 }
 
-export function randRange(rng, min, max) {
+export function randRange(rng: Rng, min: number, max: number): number {
   return min + rng() * (max - min);
 }
 
-export function randInt(rng, min, max) {
+export function randInt(rng: Rng, min: number, max: number): number {
   return Math.floor(min + rng() * (max - min + 1));
 }
 
-export function pick(rng, arr) {
+export function pick<T>(rng: Rng, arr: readonly T[]): T | undefined {
   if (!arr || arr.length === 0) return undefined;
   return arr[Math.floor(rng() * arr.length)];
 }
 
-export function shuffle(rng, arr) {
+export function shuffle<T>(rng: Rng, arr: readonly T[]): T[] {
   const out = arr.slice();
   for (let i = out.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
@@ -51,7 +58,7 @@ export function shuffle(rng, arr) {
   return out;
 }
 
-export function makeSeedString(rng = Math.random) {
+export function makeSeedString(rng: Rng = Math.random): string {
   const wordsA = ['moss', 'amber', 'drift', 'fern', 'pine', 'reed', 'dawn', 'vale', 'gust', 'glow', 'lark', 'sage'];
   const wordsB = ['meadow', 'hollow', 'spire', 'brook', 'hearth', 'glade', 'ridge', 'grove', 'cairn', 'isle'];
   const a = wordsA[Math.floor(rng() * wordsA.length)];
@@ -60,21 +67,21 @@ export function makeSeedString(rng = Math.random) {
   return `${a}-${b}-${n}`;
 }
 
-function hash2D(ix, iy, seed) {
+function hash2D(ix: number, iy: number, seed: number): number {
   let h = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
   h = (h ^ (h >>> 13)) >>> 0;
   h = Math.imul(h, 1274126177) >>> 0;
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-function smoothstep(t) {
+function smoothstep(t: number): number {
   return t * t * (3 - 2 * t);
 }
 
-export function createNoise2D(seed) {
+export function createNoise2D(seed: string | number | null | undefined): Noise2D {
   const s = hashSeed(seed);
 
-  function value(x, y) {
+  function value(x: number, y: number): number {
     const ix = Math.floor(x);
     const iy = Math.floor(y);
     const fx = smoothstep(x - ix);
@@ -90,7 +97,7 @@ export function createNoise2D(seed) {
     return top + (bot - top) * fy;
   }
 
-  function fbm(x, y, octaves = 3, lacunarity = 2.0, gain = 0.5) {
+  function fbm(x: number, y: number, octaves = 3, lacunarity = 2.0, gain = 0.5): number {
     let sum = 0;
     let amp = 0.5;
     let freq = 1;

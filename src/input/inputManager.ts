@@ -5,7 +5,65 @@
  * double-tap zoom. Keeps guarded Pointer Events for mouse/pen + full keyboard.
  */
 
-export const DEFAULT_TOUCH_CONFIG = {
+import type { DashVisualState, InputCallbacks, InputSnapshot, TouchConfig } from '../core/types.ts';
+
+interface ClassListLike {
+  add: (...names: string[]) => void;
+  remove: (...names: string[]) => void;
+  toggle: (name: string, force?: boolean) => boolean;
+  contains: (name: string) => boolean;
+}
+
+interface StyleLike {
+  left: string;
+  top: string;
+  transform: string;
+  setProperty: (k: string, v: string) => void;
+}
+
+interface EventLike {
+  preventDefault: () => void;
+  pointerType?: string;
+  pointerId?: number;
+  clientX?: number;
+  clientY?: number;
+  touches?: ArrayLike<{ identifier: number; clientX: number; clientY: number }>;
+  changedTouches?: ArrayLike<{ identifier: number; clientX: number; clientY: number }>;
+  target?: { tagName?: string } | null;
+  code?: string;
+  repeat?: boolean;
+}
+
+export interface ElementLike {
+  style: StyleLike;
+  classList: ClassListLike;
+  offsetWidth?: number;
+  setPointerCapture?: (id: number) => void;
+  querySelector?: (sel: string) => ElementLike | null;
+  addEventListener: (type: string, fn: (e: EventLike) => void, options?: AddEventListenerOptions | boolean) => void;
+  removeEventListener: (type: string, fn: (e: EventLike) => void, options?: EventListenerOptions | boolean) => void;
+}
+
+export interface InputManagerOptions {
+  stickRingEl?: ElementLike | null;
+  touchConfig?: Partial<TouchConfig>;
+  getDashState?: () => Partial<DashVisualState> | null | undefined;
+}
+
+export interface InputManager {
+  readInput: () => Required<InputSnapshot>;
+  clearQueued: () => void;
+  triggerAction: () => void;
+  triggerPulse: () => void;
+  setCallbacks: (cbs: InputCallbacks) => void;
+  setConfig: (next: Partial<TouchConfig>) => TouchConfig;
+  getConfig: () => TouchConfig;
+  setDashStateProvider: (fn: (() => Partial<DashVisualState> | null | undefined) | null) => void;
+  syncDashVisuals: (dashState?: DashVisualState) => void;
+  destroy: () => void;
+}
+
+export const DEFAULT_TOUCH_CONFIG: TouchConfig = {
   overdriveEnabled: true,
   overdriveRadius: 82, // CSS px, clamped [58, 130]
   bounceEnabled: true,
@@ -13,13 +71,13 @@ export const DEFAULT_TOUCH_CONFIG = {
   bounceMaxDist: 72 // CSS px max lift->re-touch distance
 };
 
-function clampNumber(value, min, max, fallback) {
+function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
   const num = Number(value);
   if (!Number.isFinite(num)) return fallback;
   return Math.max(min, Math.min(max, num));
 }
 
-export function normalizeTouchConfig(raw = {}) {
+export function normalizeTouchConfig(raw: Partial<Record<keyof TouchConfig, unknown>> = {}): TouchConfig {
   const src = raw && typeof raw === 'object' ? raw : {};
   return {
     overdriveEnabled: typeof src.overdriveEnabled === 'boolean'
@@ -34,15 +92,24 @@ export function normalizeTouchConfig(raw = {}) {
   };
 }
 
-export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBtnEl, actionBtnEl, canvasEl, options = {}) {
+export function createInputManager(
+  stickZoneEl: ElementLike | null,
+  stickBaseEl: ElementLike | null,
+  stickKnobEl: ElementLike | null,
+  jumpBtnEl: ElementLike | null,
+  actionBtnEl: ElementLike | null,
+  canvasEl: ElementLike | null,
+  options: InputManagerOptions = {}
+): InputManager {
   const stickRingEl = options?.stickRingEl ?? stickBaseEl?.querySelector?.('#stick-ring') ?? null;
   let config = normalizeTouchConfig(options?.touchConfig);
-  let dashStateProvider = typeof options?.getDashState === 'function' ? options.getDashState : null;
+  let dashStateProvider: (() => Partial<DashVisualState> | null | undefined) | null =
+    typeof options?.getDashState === 'function' ? options.getDashState : null;
 
-  const keys = new Set();
+  const keys = new Set<string>();
 
-  let stickTouchId = null;
-  let stickPointerId = null;
+  let stickTouchId: number | null = null;
+  let stickPointerId: number | null = null;
   let stickActive = false;
   let stickOriginX = 0;
   let stickOriginY = 0;
@@ -51,8 +118,8 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
   let currentDist = 0;
   const maxRadius = 46;
 
-  let jumpTouchId = null;
-  let jumpPointerId = null;
+  let jumpTouchId: number | null = null;
+  let jumpPointerId: number | null = null;
   let jumpHeldTouch = false;
   let queuedJumpPress = false;
   let queuedJumpRelease = false;
@@ -78,10 +145,18 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
   let lastStickWasTap = false;
   let lastGestureDashMs = 0;
 
-  let ringBurstTimer = null;
-  let bounceBurstTimer = null;
+  let ringBurstTimer: ReturnType<typeof setTimeout> | null = null;
+  let bounceBurstTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const visualCache = {
+  const visualCache: {
+    inCave: boolean | null;
+    blocked: boolean | null;
+    cooling: boolean | null;
+    ringOff: boolean | null;
+    arming: boolean | null;
+    stretch: string;
+    lastOverdriveReady: boolean | null;
+  } = {
     inCave: null,
     blocked: null,
     cooling: null,
@@ -91,7 +166,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     lastOverdriveReady: null
   };
 
-  const uiCallbacks = {
+  const uiCallbacks: InputCallbacks = {
     onCraft: null,
     onMap: null,
     onCancel: null,
@@ -99,7 +174,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     onTap: null
   };
 
-  function getDashStateSafe() {
+  function getDashStateSafe(): DashVisualState {
     if (!dashStateProvider) {
       return { ready: true, cdFrac: 0, inCave: false, blocked: false };
     }
@@ -109,13 +184,13 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     }
     return {
       ready: raw.ready !== false,
-      cdFrac: Number.isFinite(raw.cdFrac) ? Math.max(0, Math.min(1, raw.cdFrac)) : 0,
+      cdFrac: Number.isFinite(raw.cdFrac) ? Math.max(0, Math.min(1, raw.cdFrac as number)) : 0,
       inCave: Boolean(raw.inCave),
       blocked: Boolean(raw.blocked)
     };
   }
 
-  function applyRingSizeCss() {
+  function applyRingSizeCss(): void {
     if (stickRingEl?.style) {
       stickRingEl.style.setProperty('--ring-size', `${config.overdriveRadius * 2}px`);
     }
@@ -126,13 +201,18 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     }
   }
 
-  function toggleClassCached(el, cacheKey, className, active) {
+  function toggleClassCached(
+    el: ElementLike | null,
+    cacheKey: 'inCave' | 'blocked' | 'cooling' | 'ringOff' | 'arming',
+    className: string,
+    active: boolean
+  ): void {
     if (!el?.classList || visualCache[cacheKey] === active) return;
     visualCache[cacheKey] = active;
     el.classList.toggle(className, active);
   }
 
-  function setStretchCss(stretch) {
+  function setStretchCss(stretch: number): void {
     if (!stickBaseEl?.style) return;
     const rounded = stretch > 0 ? stretch.toFixed(3) : '0';
     if (visualCache.stretch !== rounded) {
@@ -141,7 +221,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     }
   }
 
-  function syncDashVisuals(dashState = getDashStateSafe()) {
+  function syncDashVisuals(dashState: DashVisualState = getDashStateSafe()): void {
     const ringOff = !config.overdriveEnabled || config.overdriveRadius <= maxRadius;
     const overdriveActive = !ringOff && !dashState.blocked;
     const overdriveReady = overdriveActive && dashState.ready;
@@ -173,7 +253,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     }
   }
 
-  function triggerBurstVisual(kind) {
+  function triggerBurstVisual(kind: 'ring' | 'bounce'): void {
     if (kind === 'ring' && stickRingEl?.classList) {
       if (ringBurstTimer !== null) clearTimeout(ringBurstTimer);
       stickRingEl.classList.remove('burst');
@@ -195,7 +275,13 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     }
   }
 
-  function updateStickVisual(active, dx = 0, dy = 0, stretch = 0, dashState = getDashStateSafe()) {
+  function updateStickVisual(
+    active: boolean,
+    dx = 0,
+    dy = 0,
+    stretch = 0,
+    dashState: DashVisualState = getDashStateSafe()
+  ): void {
     if (!stickBaseEl || !stickKnobEl) return;
     if (!active) {
       stickBaseEl.classList.remove('active');
@@ -214,14 +300,14 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     if (stretch > 0) setStretchCss(stretch);
   }
 
-  function applyStickCurve(vx, vy) {
+  function applyStickCurve(vx: number, vy: number): { x: number; y: number } {
     const mag = Math.hypot(vx, vy);
     if (mag <= 0.08) return { x: 0, y: 0 };
     const scaled = Math.min(1, (mag - 0.08) / 0.5);
     return { x: (vx / mag) * scaled, y: (vy / mag) * scaled };
   }
 
-  function startStick(clientX, clientY) {
+  function startStick(clientX: number, clientY: number): void {
     const now = Date.now();
     stickActive = true;
     stickOriginX = clientX;
@@ -263,7 +349,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     updateStickVisual(true, 0, 0, 0, dashState);
   }
 
-  function updateStickPosition(clientX, clientY) {
+  function updateStickPosition(clientX: number, clientY: number): void {
     const now = Date.now();
     lastStickClientX = clientX;
     lastStickClientY = clientY;
@@ -334,7 +420,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     updateStickVisual(true, nx * visualDist, ny * visualDist, stretch, dashState);
   }
 
-  function clearStick(allowTap = false, endX = lastStickClientX, endY = lastStickClientY, recordBounce = allowTap) {
+  function clearStick(allowTap = false, endX = lastStickClientX, endY = lastStickClientY, recordBounce = allowTap): void {
     const now = Date.now();
     const wasTap = allowTap && !stickMoved && !stickTriggeredDash && now - stickStartMs < 260;
     if (wasTap) {
@@ -374,7 +460,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     updateStickVisual(false);
   }
 
-  function clearJump() {
+  function clearJump(): void {
     jumpTouchId = null;
     jumpPointerId = null;
     if (jumpHeldTouch) {
@@ -384,7 +470,10 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     jumpBtnEl?.classList.remove('pressed');
   }
 
-  function findTouchById(touchList, id) {
+  function findTouchById(
+    touchList: ArrayLike<{ identifier: number; clientX: number; clientY: number }> | undefined,
+    id: number | null
+  ): { identifier: number; clientX: number; clientY: number } | null {
     if (!touchList || id === null) return null;
     for (let i = 0; i < touchList.length; i++) {
       if (touchList[i].identifier === id) return touchList[i];
@@ -397,7 +486,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
 
   // --- Dedicated { passive: false } Touch Events for iOS Safari ---
   if (canvasEl) {
-    const blockCanvasTouch = (e) => {
+    const blockCanvasTouch = (e: EventLike): void => {
       e.preventDefault();
     };
     canvasEl.addEventListener('touchstart', blockCanvasTouch, { passive: false });
@@ -411,7 +500,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
       e.preventDefault();
       uiCallbacks.onAnyInput?.();
       if (stickTouchId !== null) return;
-      const touch = e.changedTouches[0];
+      const touch = e.changedTouches?.[0];
       if (!touch) return;
       stickTouchId = touch.identifier;
       startStick(touch.clientX, touch.clientY);
@@ -424,7 +513,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
       if (touch) updateStickPosition(touch.clientX, touch.clientY);
     }, { passive: false });
 
-    const onStickTouchEnd = (e) => {
+    const onStickTouchEnd = (e: EventLike): void => {
       e.preventDefault();
       if (stickTouchId === null) return;
       const ended = findTouchById(e.changedTouches, stickTouchId);
@@ -432,7 +521,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
         clearStick(true, ended?.clientX ?? lastStickClientX, ended?.clientY ?? lastStickClientY, true);
       }
     };
-    const onStickTouchCancel = (e) => {
+    const onStickTouchCancel = (e: EventLike): void => {
       e.preventDefault();
       if (stickTouchId === null) return;
       const ended = findTouchById(e.changedTouches, stickTouchId);
@@ -449,24 +538,26 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
       e.preventDefault();
       if (stickPointerId !== null) return;
       uiCallbacks.onAnyInput?.();
-      stickPointerId = e.pointerId;
-      try { stickZoneEl.setPointerCapture(e.pointerId); } catch {}
-      startStick(e.clientX, e.clientY);
+      stickPointerId = e.pointerId ?? null;
+      try {
+        if (stickPointerId !== null) stickZoneEl.setPointerCapture?.(stickPointerId);
+      } catch {}
+      startStick(e.clientX ?? 0, e.clientY ?? 0);
     });
 
     stickZoneEl.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'touch' || e.pointerId !== stickPointerId) return;
       e.preventDefault();
-      updateStickPosition(e.clientX, e.clientY);
+      updateStickPosition(e.clientX ?? 0, e.clientY ?? 0);
     });
 
-    const onStickPointerUp = (e) => {
+    const onStickPointerUp = (e: EventLike): void => {
       if (e.pointerType === 'touch' || e.pointerId !== stickPointerId) return;
-      clearStick(true, e.clientX, e.clientY, true);
+      clearStick(true, e.clientX ?? lastStickClientX, e.clientY ?? lastStickClientY, true);
     };
-    const onStickPointerCancel = (e) => {
+    const onStickPointerCancel = (e: EventLike): void => {
       if (e.pointerType === 'touch' || e.pointerId !== stickPointerId) return;
-      clearStick(false, e.clientX, e.clientY, false);
+      clearStick(false, e.clientX ?? lastStickClientX, e.clientY ?? lastStickClientY, false);
     };
     stickZoneEl.addEventListener('pointerup', onStickPointerUp);
     stickZoneEl.addEventListener('pointercancel', onStickPointerCancel);
@@ -477,7 +568,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     jumpBtnEl.addEventListener('touchstart', (e) => {
       e.preventDefault();
       uiCallbacks.onAnyInput?.();
-      const touch = e.changedTouches[0];
+      const touch = e.changedTouches?.[0];
       if (!touch) return;
       jumpTouchId = touch.identifier;
       jumpHeldTouch = true;
@@ -489,7 +580,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
       e.preventDefault();
     }, { passive: false });
 
-    const onJumpTouchEnd = (e) => {
+    const onJumpTouchEnd = (e: EventLike): void => {
       e.preventDefault();
       if (jumpTouchId === null) return;
       if (findTouchById(e.changedTouches, jumpTouchId) || !findTouchById(e.touches, jumpTouchId)) {
@@ -504,13 +595,15 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
       if (e.pointerType === 'touch') return;
       e.preventDefault();
       uiCallbacks.onAnyInput?.();
-      jumpPointerId = e.pointerId;
+      jumpPointerId = e.pointerId ?? null;
       jumpHeldTouch = true;
       queuedJumpPress = true;
       jumpBtnEl.classList.add('pressed');
-      try { jumpBtnEl.setPointerCapture(e.pointerId); } catch {}
+      try {
+        if (jumpPointerId !== null) jumpBtnEl.setPointerCapture?.(jumpPointerId);
+      } catch {}
     });
-    const onJumpPointerEnd = (e) => {
+    const onJumpPointerEnd = (e: EventLike): void => {
       if (e.pointerType === 'touch' || (jumpPointerId !== null && e.pointerId !== jumpPointerId)) return;
       clearJump();
     };
@@ -520,7 +613,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
   }
 
   if (actionBtnEl) {
-    const pulseAction = () => {
+    const pulseAction = (): void => {
       uiCallbacks.onAnyInput?.();
       queuedAction = true;
       actionBtnEl.classList.add('pressed');
@@ -541,7 +634,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     });
   }
 
-  const onWindowTouchEnd = (e) => {
+  const onWindowTouchEnd = (e: EventLike): void => {
     if (stickTouchId !== null && (findTouchById(e.changedTouches, stickTouchId) || !findTouchById(e.touches, stickTouchId))) {
       clearStick(false, lastStickClientX, lastStickClientY, false);
     }
@@ -550,17 +643,18 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     }
   };
 
-  const onWindowPointerEnd = (e) => {
+  const onWindowPointerEnd = (e: EventLike): void => {
     if (e.pointerType === 'touch') return;
-    if (e.pointerId === stickPointerId) clearStick(false, e.clientX, e.clientY, false);
+    if (e.pointerId === stickPointerId) clearStick(false, e.clientX ?? lastStickClientX, e.clientY ?? lastStickClientY, false);
     if (e.pointerId === jumpPointerId) clearJump();
   };
 
   // Keyboard support for desktop testing & play
-  const onKeyDown = (e) => {
+  const onKeyDown = (e: EventLike): void => {
     const tag = e.target?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     const code = e.code;
+    if (!code) return;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
       e.preventDefault();
     }
@@ -581,29 +675,34 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     }
   };
 
-  const onKeyUp = (e) => {
+  const onKeyUp = (e: EventLike): void => {
     const code = e.code;
+    if (!code) return;
     keys.delete(code);
     if (code === 'Space' || code === 'KeyZ' || code === 'ShiftLeft' || code === 'ShiftRight') {
       queuedJumpRelease = true;
     }
   };
 
-  const onBlur = () => {
+  const onBlur = (): void => {
     keys.clear();
     clearStick(false, lastStickClientX, lastStickClientY, false);
     clearJump();
   };
 
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
-  window.addEventListener('touchend', onWindowTouchEnd, { passive: true });
-  window.addEventListener('touchcancel', onWindowTouchEnd, { passive: true });
-  window.addEventListener('pointerup', onWindowPointerEnd);
-  window.addEventListener('pointercancel', onWindowPointerEnd);
-  window.addEventListener('blur', onBlur);
+  const win = window as unknown as {
+    addEventListener: (type: string, fn: (e: EventLike) => void, options?: AddEventListenerOptions | boolean) => void;
+    removeEventListener: (type: string, fn: (e: EventLike) => void, options?: EventListenerOptions | boolean) => void;
+  };
+  win.addEventListener('keydown', onKeyDown);
+  win.addEventListener('keyup', onKeyUp);
+  win.addEventListener('touchend', onWindowTouchEnd, { passive: true });
+  win.addEventListener('touchcancel', onWindowTouchEnd, { passive: true });
+  win.addEventListener('pointerup', onWindowPointerEnd);
+  win.addEventListener('pointercancel', onWindowPointerEnd);
+  win.addEventListener('blur', onBlur);
 
-  function readInput() {
+  function readInput(): Required<InputSnapshot> {
     let kx = 0;
     let ky = 0;
     if (keys.has('ArrowLeft') || keys.has('KeyA')) kx -= 1;
@@ -626,7 +725,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     }
     const jumpHeld = jumpHeldTouch || keys.has('Space') || keys.has('KeyZ') || keys.has('ShiftLeft') || keys.has('ShiftRight');
 
-    const snapshot = {
+    const snapshot: Required<InputSnapshot> = {
       moveX,
       moveY,
       jumpHeld,
@@ -645,7 +744,7 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     return snapshot;
   }
 
-  function clearQueued() {
+  function clearQueued(): void {
     queuedJumpPress = false;
     queuedJumpRelease = false;
     queuedAction = false;
@@ -658,19 +757,19 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     clearQueued,
     triggerAction: () => { queuedAction = true; },
     triggerPulse: () => { queuedJumpPress = true; },
-    setCallbacks: (cbs) => Object.assign(uiCallbacks, cbs),
-    setConfig: (next) => {
+    setCallbacks: (cbs: InputCallbacks) => { Object.assign(uiCallbacks, cbs); },
+    setConfig: (next: Partial<TouchConfig>) => {
       config = normalizeTouchConfig({ ...config, ...(next && typeof next === 'object' ? next : {}) });
       applyRingSizeCss();
       syncDashVisuals();
       return { ...config };
     },
     getConfig: () => ({ ...config }),
-    setDashStateProvider: (fn) => {
+    setDashStateProvider: (fn: (() => Partial<DashVisualState> | null | undefined) | null) => {
       dashStateProvider = typeof fn === 'function' ? fn : null;
       syncDashVisuals();
     },
-    syncDashVisuals: (dashState) => syncDashVisuals(dashState),
+    syncDashVisuals: (dashState?: DashVisualState) => syncDashVisuals(dashState),
     destroy: () => {
       if (ringBurstTimer !== null) {
         clearTimeout(ringBurstTimer);
@@ -680,13 +779,13 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
         clearTimeout(bounceBurstTimer);
         bounceBurstTimer = null;
       }
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('touchend', onWindowTouchEnd);
-      window.removeEventListener('touchcancel', onWindowTouchEnd);
-      window.removeEventListener('pointerup', onWindowPointerEnd);
-      window.removeEventListener('pointercancel', onWindowPointerEnd);
-      window.removeEventListener('blur', onBlur);
+      win.removeEventListener('keydown', onKeyDown);
+      win.removeEventListener('keyup', onKeyUp);
+      win.removeEventListener('touchend', onWindowTouchEnd);
+      win.removeEventListener('touchcancel', onWindowTouchEnd);
+      win.removeEventListener('pointerup', onWindowPointerEnd);
+      win.removeEventListener('pointercancel', onWindowPointerEnd);
+      win.removeEventListener('blur', onBlur);
     }
   };
 }

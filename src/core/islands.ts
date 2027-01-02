@@ -1,5 +1,5 @@
 /**
- * Connected 3-island archipelago generator for the Explore2D prototype.
+ * Connected 3-island archipelago generator for Explore2D.
  * Keeps Hearth Isle (96x96) bit-for-bit identical for base terrain/caves/shrines
  * by placing its Ancient Portal using a separate deterministic sub-RNG, while
  * generating two distinct larger climate islands on demand:
@@ -7,13 +7,8 @@
  *   - Rime Crag   (160x160, cold/wet twin-lobe glacial fjord & hot springs)
  */
 
-import {
-  OW_TILE,
-  BIOME,
-  RESOURCE,
-  TIER_INFO
-} from './constants.js';
-import { mulberry32, hashSeed, createNoise2D, randRange, randInt } from './prng.js';
+import { OW_TILE, BIOME, RESOURCE } from './constants.ts';
+import { mulberry32, hashSeed, createNoise2D, randRange, randInt, type Rng } from './prng.ts';
 import {
   generateOverworld,
   tileIndex,
@@ -21,11 +16,27 @@ import {
   bfsReachable,
   carvePath,
   getWorldReachabilityReport
-} from './worldGen.js';
+} from './worldGen.ts';
+import type {
+  BfsScratch,
+  BiomeId,
+  ChimeShrine,
+  DungeonEntrance,
+  IslandDef,
+  IslandId,
+  OverworldWisp,
+  Portal,
+  ReachabilityReport,
+  ResourceCost,
+  ResourceId,
+  TierNumber,
+  WorldNode,
+  WorldState
+} from './types.ts';
 
-export const ISLAND_ORDER = ['hearth_isle', 'amber_atoll', 'rime_crag'];
+export const ISLAND_ORDER: IslandId[] = ['hearth_isle', 'amber_atoll', 'rime_crag'];
 
-export const ISLAND_DEFS = {
+export const ISLAND_DEFS: Record<IslandId, IslandDef> = {
   hearth_isle: {
     id: 'hearth_isle',
     name: 'Hearth Isle',
@@ -61,7 +72,7 @@ export const ISLAND_DEFS = {
   }
 };
 
-function clearArea(tiles, size, cx, cy, rad, biome) {
+function clearArea(tiles: Uint8Array, size: number, cx: number, cy: number, rad: number, biome: BiomeId): void {
   const r = Math.ceil(rad);
   for (let oy = -r; oy <= r; oy++) {
     for (let ox = -r; ox <= r; ox++) {
@@ -75,15 +86,15 @@ function clearArea(tiles, size, cx, cy, rad, biome) {
   }
 }
 
-function finalizeNodeMap(nodes, size) {
-  const nodeAt = new Map();
+function finalizeNodeMap(nodes: WorldNode[], size: number): Map<number, WorldNode> {
+  const nodeAt = new Map<number, WorldNode>();
   for (const n of nodes) {
     nodeAt.set(tileIndex(n.tx, n.ty, size), n);
   }
   return nodeAt;
 }
 
-function removeNodesNear(nodes, cx, cy, minDist) {
+function removeNodesNear(nodes: WorldNode[], cx: number, cy: number, minDist: number): void {
   for (let i = nodes.length - 1; i >= 0; i--) {
     if (Math.hypot(nodes[i].tx - cx, nodes[i].ty - cy) < minDist) {
       nodes.splice(i, 1);
@@ -91,7 +102,7 @@ function removeNodesNear(nodes, cx, cy, minDist) {
   }
 }
 
-function revealInitialFog(discovered, size, cx, cy, radius = 11) {
+function revealInitialFog(discovered: Uint8Array, size: number, cx: number, cy: number, radius = 11): void {
   const r2 = radius * radius;
   const rCeil = Math.ceil(radius);
   for (let oy = -rCeil; oy <= rCeil; oy++) {
@@ -104,12 +115,12 @@ function revealInitialFog(discovered, size, cx, cy, radius = 11) {
   }
 }
 
-function placeHearthIslePortal(world) {
+function placeHearthIslePortal(world: WorldState): WorldState {
   const size = world.size;
   const rng = mulberry32(world.seedNum ^ 0x4a5b6c7d);
   const reach0 = bfsReachable(world.tiles, world.bridgeTiles, world.spawn.tx, world.spawn.ty, {}, size);
 
-  let chosen = null;
+  let chosen: { tx: number; ty: number } | null = null;
   for (let tries = 0; tries < 300 && !chosen; tries++) {
     const ang = rng() * Math.PI * 2;
     const dist = randRange(rng, 10, 17);
@@ -127,8 +138,7 @@ function placeHearthIslePortal(world) {
   }
 
   if (!chosen) {
-    // Guaranteed deterministic fallback within Meadow clearing
-    const fallbackCandidates = [
+    const fallbackCandidates: ReadonlyArray<readonly [number, number]> = [
       [world.spawn.tx + 7, world.spawn.ty - 3],
       [world.spawn.tx - 7, world.spawn.ty - 3],
       [world.spawn.tx + 6, world.spawn.ty + 5],
@@ -141,6 +151,10 @@ function placeHearthIslePortal(world) {
         break;
       }
     }
+  }
+
+  if (!chosen) {
+    chosen = { tx: world.spawn.tx + 7, ty: world.spawn.ty };
   }
 
   removeNodesNear(world.nodes, chosen.tx, chosen.ty, 1.5);
@@ -168,8 +182,22 @@ function placeHearthIslePortal(world) {
   return world;
 }
 
-function generateShrine(tiles, size, reach, rng, id, biome, tier, anchorPts, occupiedSet, reward, entrances, spawnTx, spawnTy) {
-  function canPlace(tx, ty) {
+function generateShrine(
+  tiles: Uint8Array,
+  size: number,
+  reach: Uint8Array,
+  rng: Rng,
+  id: string,
+  biome: BiomeId,
+  tier: TierNumber,
+  anchorPts: Array<{ x?: number; y?: number; tx?: number; ty?: number }>,
+  occupiedSet: Set<number>,
+  reward: ResourceCost,
+  entrances: DungeonEntrance[],
+  spawnTx: number,
+  spawnTy: number
+): ChimeShrine | null {
+  function canPlace(tx: number, ty: number): boolean {
     if (!inBounds(tx, ty, size) || tx < 4 || ty < 4 || tx > size - 5 || ty > size - 5) return false;
     const idx = tileIndex(tx, ty, size);
     if (!reach[idx] || occupiedSet.has(idx)) return false;
@@ -180,7 +208,7 @@ function generateShrine(tiles, size, reach, rng, id, biome, tier, anchorPts, occ
     return true;
   }
 
-  function cleanSpan(a, b) {
+  function cleanSpan(a: { tx: number; ty: number }, b: { tx: number; ty: number }): boolean {
     const steps = 8;
     for (let i = 1; i < steps; i++) {
       const f = i / steps;
@@ -191,11 +219,13 @@ function generateShrine(tiles, size, reach, rng, id, biome, tier, anchorPts, occ
     return true;
   }
 
-  let stones = null;
+  let stones: Array<{ tx: number; ty: number; lit: boolean }> | null = null;
   for (let tries = 0; tries < 220 && !stones; tries++) {
     const anchor = anchorPts[tries % anchorPts.length];
-    const cx = Math.round(anchor.x + randRange(rng, -8, 8));
-    const cy = Math.round(anchor.y + randRange(rng, -8, 8));
+    const ax = anchor.x ?? anchor.tx ?? spawnTx;
+    const ay = anchor.y ?? anchor.ty ?? spawnTy;
+    const cx = Math.round(ax + randRange(rng, -8, 8));
+    const cy = Math.round(ay + randRange(rng, -8, 8));
     if (!canPlace(cx, cy)) continue;
     const baseAng = rng() * Math.PI * 2;
     const rad = randRange(rng, 2.8, 3.8);
@@ -219,9 +249,9 @@ function generateShrine(tiles, size, reach, rng, id, biome, tier, anchorPts, occ
   }
 
   if (!stones) {
-    const ax = anchorPts[0].x;
-    const ay = anchorPts[0].y;
-    const cands = [];
+    const ax = anchorPts[0].x ?? anchorPts[0].tx ?? spawnTx;
+    const ay = anchorPts[0].y ?? anchorPts[0].ty ?? spawnTy;
+    const cands: Array<{ tx: number; ty: number }> = [];
     for (let oy = -8; oy <= 8; oy++) {
       for (let ox = -8; ox <= 8; ox++) {
         const tx = ax + ox;
@@ -253,7 +283,7 @@ function generateShrine(tiles, size, reach, rng, id, biome, tier, anchorPts, occ
   };
 }
 
-function generateAmberAtoll(worldSeed, opts = {}) {
+function generateAmberAtoll(worldSeed: string, opts: { size?: number } = {}): WorldState {
   const def = ISLAND_DEFS.amber_atoll;
   const size = Math.max(112, Math.floor(opts?.size || def.size));
   const total = size * size;
@@ -274,16 +304,14 @@ function generateAmberAtoll(worldSeed, opts = {}) {
   const cR = Math.cos(rot);
   const sR = Math.sin(rot);
 
-  const toWorld = (lx, ly) => ({
+  const toWorld = (lx: number, ly: number): { x: number; y: number } => ({
     x: Math.max(10, Math.min(size - 11, Math.round(cx0 + lx * cR - ly * sR))),
     y: Math.max(10, Math.min(size - 11, Math.round(cy0 + lx * sR + ly * cR)))
   });
 
-  // Crescent spine radius & half-width (in normalized half-size units)
   const ringR = size * 0.27;
   const armHalfW = size * 0.145;
 
-  // 1. Sculpt crescent desert atoll wrapping a turquoise central lagoon
   for (let ty = 0; ty < size; ty++) {
     for (let tx = 0; tx < size; tx++) {
       const idx = tileIndex(tx, ty, size);
@@ -299,11 +327,10 @@ function generateAmberAtoll(worldSeed, opts = {}) {
       const lx = dx * cR + dy * sR;
       const ly = -dx * sR + dy * cR;
 
-      const ang = Math.atan2(ly, lx); // -PI .. PI
+      const ang = Math.atan2(ly, lx);
       const dist = Math.hypot(lx, ly);
       const warp = (shapeNoise.fbm(tx * 0.055, ty * 0.055, 3) - 0.5) * 14;
 
-      // Open the south-east mouth of the crescent (~ -0.35 to +0.55 rad)
       const mouthCenter = 0.22;
       let aDiff = ang - mouthCenter;
       while (aDiff > Math.PI) aDiff -= Math.PI * 2;
@@ -319,7 +346,6 @@ function generateAmberAtoll(worldSeed, opts = {}) {
         continue;
       }
 
-      // Outer rim & elevated ridge pockets become terracotta Canyon Mesa
       const mesaFactor = ridgeNoise.fbm(tx * 0.075, ty * 0.075, 2);
       if (dist > ringR + localHalfW * 0.42 + warp * 0.25 || mesaFactor > 0.71) {
         tiles[idx] = BIOME.CANYON;
@@ -329,7 +355,6 @@ function generateAmberAtoll(worldSeed, opts = {}) {
     }
   }
 
-  // Add 3 lush oasis pockets along the crescent arc
   const oasisAngles = [1.55, 3.05, -1.65];
   const oasisCenters = oasisAngles.map((a) => {
     const pt = toWorld(Math.cos(a) * ringR, Math.sin(a) * ringR);
@@ -338,7 +363,6 @@ function generateAmberAtoll(worldSeed, opts = {}) {
     return pt;
   });
 
-  // Add a curved sandbar stepping bridge across the inner lagoon waist for fun shortcuts
   for (let s = 0; s <= 24; s++) {
     const f = s / 24;
     const bx = Math.round(oasisCenters[0].x + (oasisCenters[2].x - oasisCenters[0].x) * f + Math.sin(f * Math.PI) * -9);
@@ -346,13 +370,12 @@ function generateAmberAtoll(worldSeed, opts = {}) {
     clearArea(tiles, size, bx, by, 2.1, BIOME.DUNES);
   }
 
-  // Arrival portal (SW crescent horn) & Dormant portal to Rime Crag (NE crescent horn)
   const spawnPt = toWorld(Math.cos(1.12) * ringR, Math.sin(1.12) * ringR);
   const rimePortalPt = toWorld(Math.cos(-0.82) * ringR, Math.sin(-0.82) * ringR);
   clearArea(tiles, size, spawnPt.x, spawnPt.y, 6.0, BIOME.DUNES);
   clearArea(tiles, size, rimePortalPt.x, rimePortalPt.y, 5.5, BIOME.DUNES);
 
-  const portals = [
+  const portals: Portal[] = [
     {
       id: 'arrival-amber',
       tx: spawnPt.x,
@@ -379,12 +402,11 @@ function generateAmberAtoll(worldSeed, opts = {}) {
     }
   ];
 
-  // Cave entrances on Amber Atoll (unique prefixed IDs)
   const cave1Pt = toWorld(Math.cos(2.35) * ringR, Math.sin(2.35) * ringR);
   const cave2Pt = toWorld(Math.cos(-2.45) * ringR, Math.sin(-2.45) * ringR);
   clearArea(tiles, size, cave1Pt.x, cave1Pt.y, 3.6, BIOME.DUNES);
   clearArea(tiles, size, cave2Pt.x, cave2Pt.y, 3.6, BIOME.CANYON);
-  const entrances = [
+  const entrances: DungeonEntrance[] = [
     {
       id: 'aa-t1-1',
       tier: 1,
@@ -403,9 +425,8 @@ function generateAmberAtoll(worldSeed, opts = {}) {
     }
   ];
 
-  // Verify & guarantee 0-gear BFS reachability along the crescent
-  const bridgeTiles = new Set();
-  const scratch = { queueX: new Int16Array(total), queueY: new Int16Array(total) };
+  const bridgeTiles = new Set<number>();
+  const scratch: BfsScratch = { queueX: new Int16Array(total), queueY: new Int16Array(total) };
   const reach0 = bfsReachable(tiles, bridgeTiles, spawnPt.x, spawnPt.y, {}, size, scratch);
   let carved = false;
   for (const pt of [rimePortalPt, cave1Pt, cave2Pt, ...oasisCenters]) {
@@ -418,8 +439,7 @@ function generateAmberAtoll(worldSeed, opts = {}) {
     bfsReachable(tiles, bridgeTiles, spawnPt.x, spawnPt.y, {}, size, { ...scratch, visited: reach0 });
   }
 
-  // Occupied mask for clean placement
-  const occupied = new Set();
+  const occupied = new Set<number>();
   for (const p of portals) {
     for (let oy = -2; oy <= 2; oy++) {
       for (let ox = -2; ox <= 2; ox++) {
@@ -435,7 +455,6 @@ function generateAmberAtoll(worldSeed, opts = {}) {
     }
   }
 
-  // Place desert Chime Shrine near western oasis
   const shrineAmber = generateShrine(
     tiles,
     size,
@@ -451,12 +470,11 @@ function generateAmberAtoll(worldSeed, opts = {}) {
     spawnPt.x,
     spawnPt.y
   );
-  const shrines = shrineAmber ? [shrineAmber] : [];
+  const shrines: ChimeShrine[] = shrineAmber ? [shrineAmber] : [];
 
-  // Scatter desert & oasis resources
-  const nodes = [];
+  const nodes: WorldNode[] = [];
   let seq = 1;
-  function tryAdd(tx, ty, type, amount = 1) {
+  function tryAdd(tx: number, ty: number, type: ResourceId, amount = 1): boolean {
     if (!inBounds(tx, ty, size)) return false;
     const idx = tileIndex(tx, ty, size);
     if (occupied.has(idx)) return false;
@@ -499,8 +517,7 @@ function generateAmberAtoll(worldSeed, opts = {}) {
     }
   }
 
-  // Roaming Wisps (2 Guide + 6 Ember)
-  const wisps = [];
+  const wisps: OverworldWisp[] = [];
   for (let i = 0; i < 8; i++) {
     const kind = i < 2 ? 'guide' : 'ember';
     let wx = (spawnPt.x + 4) * OW_TILE;
@@ -560,7 +577,7 @@ function generateAmberAtoll(worldSeed, opts = {}) {
   };
 }
 
-function generateRimeCrag(worldSeed, opts = {}) {
+function generateRimeCrag(worldSeed: string, opts: { size?: number } = {}): WorldState {
   const def = ISLAND_DEFS.rime_crag;
   const size = Math.max(128, Math.floor(opts?.size || def.size));
   const total = size * size;
@@ -581,7 +598,7 @@ function generateRimeCrag(worldSeed, opts = {}) {
   const cR = Math.cos(rot);
   const sR = Math.sin(rot);
 
-  const toWorld = (lx, ly) => ({
+  const toWorld = (lx: number, ly: number): { x: number; y: number } => ({
     x: Math.max(12, Math.min(size - 13, Math.round(cx0 + lx * cR - ly * sR))),
     y: Math.max(12, Math.min(size - 13, Math.round(cy0 + lx * sR + ly * cR)))
   });
@@ -590,7 +607,6 @@ function generateRimeCrag(worldSeed, opts = {}) {
   const lobeRx = size * 0.25;
   const lobeRy = size * 0.21;
 
-  // 1. Sculpt twin-lobe glacial island joined by a misty bog isthmus
   for (let ty = 0; ty < size; ty++) {
     for (let tx = 0; tx < size; tx++) {
       const idx = tileIndex(tx, ty, size);
@@ -607,7 +623,6 @@ function generateRimeCrag(worldSeed, opts = {}) {
       const ly = -dx * sR + dy * cR;
 
       const warp = (shapeNoise.fbm(tx * 0.045, ty * 0.045, 3) - 0.5) * 0.26;
-      // South lobe (ly > 0) & North lobe (ly < 0)
       const dSouth = Math.hypot(lx / lobeRx, (ly - lobeOff) / lobeRy) + warp;
       const dNorth = Math.hypot((lx - 4) / (lobeRx * 0.94), (ly + lobeOff) / lobeRy) + warp;
       const dIsthmus = Math.hypot(lx / (size * 0.135), ly / (size * 0.17)) + warp * 0.6;
@@ -627,7 +642,6 @@ function generateRimeCrag(worldSeed, opts = {}) {
         tiles[idx] = BIOME.TUNDRA;
       }
 
-      // Add a chilly fjord cut on the west flank of the isthmus
       const fBend = (fjordNoise.fbm(lx * 0.05, 3.1, 2) - 0.5) * 10;
       if (lx < -size * 0.075 && Math.abs(ly - fBend) < 3.6) {
         tiles[idx] = BIOME.WATER;
@@ -635,7 +649,6 @@ function generateRimeCrag(worldSeed, opts = {}) {
     }
   }
 
-  // Add rocky Highlands overlook on the eastern north lobe (with Climb Ledge pass)
   const ridgeCenter = toWorld(size * 0.145, -lobeOff * 1.08);
   clearArea(tiles, size, ridgeCenter.x, ridgeCenter.y, 8.2, BIOME.HIGHLANDS);
   for (let a = 0; a < 14; a++) {
@@ -645,7 +658,6 @@ function generateRimeCrag(worldSeed, opts = {}) {
     clearArea(tiles, size, rx, ry, 1.1, a === 5 || a === 6 ? BIOME.CLIFF_LEDGE : BIOME.CHASM);
   }
 
-  // 3 steaming Hot Springs (south sheltered cove, bog isthmus, north plateau)
   const spawnPt = toWorld(-2, lobeOff * 1.05);
   const hearthPortalPt = toWorld(-6, -lobeOff * 1.18);
   const springSouth = toWorld(9, lobeOff * 0.72);
@@ -657,11 +669,10 @@ function generateRimeCrag(worldSeed, opts = {}) {
     clearArea(tiles, size, sp.x, sp.y, 2.7, BIOME.HOT_SPRING);
   }
 
-  // Ensure arrival cove & northern return portal sit on solid flat snow/taiga
   clearArea(tiles, size, spawnPt.x, spawnPt.y, 6.0, BIOME.TAIGA);
   clearArea(tiles, size, hearthPortalPt.x, hearthPortalPt.y, 5.5, BIOME.TUNDRA);
 
-  const portals = [
+  const portals: Portal[] = [
     {
       id: 'arrival-rime',
       tx: spawnPt.x,
@@ -688,12 +699,11 @@ function generateRimeCrag(worldSeed, opts = {}) {
     }
   ];
 
-  // Cave entrances on Rime Crag (T2 Frost Grotto reachable at 0 gear, T3 Rime Spire on Highlands ridge)
   const cave1Pt = toWorld(-16, lobeOff * 0.85);
   clearArea(tiles, size, cave1Pt.x, cave1Pt.y, 3.6, BIOME.TAIGA);
   clearArea(tiles, size, ridgeCenter.x, ridgeCenter.y, 3.0, BIOME.HIGHLANDS);
 
-  const entrances = [
+  const entrances: DungeonEntrance[] = [
     {
       id: 'rc-t2-1',
       tier: 2,
@@ -712,9 +722,8 @@ function generateRimeCrag(worldSeed, opts = {}) {
     }
   ];
 
-  // Verify & guarantee BFS reachability
-  const bridgeTiles = new Set();
-  const scratch = { queueX: new Int16Array(total), queueY: new Int16Array(total) };
+  const bridgeTiles = new Set<number>();
+  const scratch: BfsScratch = { queueX: new Int16Array(total), queueY: new Int16Array(total) };
   const reach0 = bfsReachable(tiles, bridgeTiles, spawnPt.x, spawnPt.y, {}, size, scratch);
   let carved0 = false;
   for (const pt of [hearthPortalPt, cave1Pt, springSouth, springMid, springNorth]) {
@@ -732,8 +741,7 @@ function generateRimeCrag(worldSeed, opts = {}) {
     carvePath(tiles, springMid.x, springMid.y, ridgeCenter.x, ridgeCenter.y, BIOME.CLIFF_LEDGE, rng, 1, size, spawnPt.x, spawnPt.y);
   }
 
-  // Occupied mask
-  const occupied = new Set();
+  const occupied = new Set<number>();
   for (const p of portals) {
     for (let oy = -2; oy <= 2; oy++) {
       for (let ox = -2; ox <= 2; ox++) {
@@ -749,7 +757,6 @@ function generateRimeCrag(worldSeed, opts = {}) {
     }
   }
 
-  // Place Rime Chime Shrine reachable at 0 gear
   const shrineRime = generateShrine(
     tiles,
     size,
@@ -765,12 +772,11 @@ function generateRimeCrag(worldSeed, opts = {}) {
     spawnPt.x,
     spawnPt.y
   );
-  const shrines = shrineRime ? [shrineRime] : [];
+  const shrines: ChimeShrine[] = shrineRime ? [shrineRime] : [];
 
-  // Scatter cold/wet resources
-  const nodes = [];
+  const nodes: WorldNode[] = [];
   let seq = 1;
-  function tryAdd(tx, ty, type, amount = 1) {
+  function tryAdd(tx: number, ty: number, type: ResourceId, amount = 1): boolean {
     if (!inBounds(tx, ty, size)) return false;
     const idx = tileIndex(tx, ty, size);
     if (occupied.has(idx)) return false;
@@ -814,8 +820,7 @@ function generateRimeCrag(worldSeed, opts = {}) {
     }
   }
 
-  // Roaming Wisps (2 Guide + 6 Ember)
-  const wisps = [];
+  const wisps: OverworldWisp[] = [];
   for (let i = 0; i < 8; i++) {
     const kind = i < 2 ? 'guide' : 'ember';
     let wx = (spawnPt.x + 3) * OW_TILE;
@@ -875,13 +880,17 @@ function generateRimeCrag(worldSeed, opts = {}) {
   };
 }
 
-export function generateIsland(worldSeed = 'hearth-1', islandId = 'hearth_isle', opts = {}) {
+export function generateIsland(
+  worldSeed: string = 'hearth-1',
+  islandId: IslandId = 'hearth_isle',
+  opts: { size?: number } = {}
+): WorldState {
   if (islandId === 'amber_atoll') return generateAmberAtoll(worldSeed, opts);
   if (islandId === 'rime_crag') return generateRimeCrag(worldSeed, opts);
   const world = generateOverworld(worldSeed, opts);
   return placeHearthIslePortal(world);
 }
 
-export function getIslandReachabilityReport(world) {
+export function getIslandReachabilityReport(world: WorldState): ReachabilityReport {
   return getWorldReachabilityReport(world);
 }

@@ -5,9 +5,9 @@
  * and crafting every piece of Metroidvania gear to measure pacing & balance.
  */
 
-import { BIOME, OW_TILE, RESOURCE, STRUCTURE, SURVIVAL } from '../src/core/constants.js';
-import { RECIPES, RECIPE_BY_ID, canAfford } from '../src/core/recipes.js';
-import { isPassableOverworld } from '../src/core/worldGen.js';
+import { BIOME, OW_TILE, RESOURCE, STRUCTURE, SURVIVAL } from '../src/core/constants.ts';
+import { RECIPES, RECIPE_BY_ID, canAfford } from '../src/core/recipes.ts';
+import { isPassableOverworld } from '../src/core/worldGen.ts';
 import {
   createGameState,
   stepGame,
@@ -17,8 +17,8 @@ import {
   eatBerry,
   enterDungeonInstant,
   exitDungeonInstant
-} from '../src/core/gameState.js';
-import { isNearLitFire } from '../src/core/overworldSim.js';
+} from '../src/core/gameState.ts';
+import { isNearLitFire } from '../src/core/overworldSim.ts';
 
 const NUM_RUNS = 20;
 

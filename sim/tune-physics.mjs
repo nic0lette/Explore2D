@@ -7,9 +7,9 @@
  *   - Pinball Pulse-Reset Chains
  */
 
-import { DRIFT_TUNING } from '../src/core/constants.js';
-import { createGameState } from '../src/core/gameState.js';
-import { generateDriftCave, stepDriftCave } from '../src/core/driftDungeon.js';
+import { DRIFT_TUNING } from '../src/core/constants.ts';
+import { createGameState } from '../src/core/gameState.ts';
+import { generateDriftCave, stepDriftCave } from '../src/core/driftDungeon.ts';
 
 const SEEDS = 12;
 const DT = 1 / 60;

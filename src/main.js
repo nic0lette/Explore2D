@@ -9,9 +9,9 @@ import {
   STRUCTURE,
   TIER_INFO,
   WEATHER_TYPES
-} from './core/constants.js';
-import { RECIPES, RECIPE_BY_ID, canAfford, getNextHearthUpgrade } from './core/recipes.js';
-import { makeSeedString } from './core/prng.js';
+} from './core/constants.ts';
+import { RECIPES, RECIPE_BY_ID, canAfford, getNextHearthUpgrade } from './core/recipes.ts';
+import { makeSeedString } from './core/prng.ts';
 import {
   createGameState,
   stepGame,
@@ -23,19 +23,19 @@ import {
   travelToIsland,
   serializeState,
   deserializeState
-} from './core/gameState.js';
-import { ISLAND_ORDER, ISLAND_DEFS } from './core/islands.js';
-import { getBiomeAt, getDayPhase, isNearLitFire } from './core/overworldSim.js';
-import { createParticleSystem } from './render/particles.js';
-import { createOverworldRenderer } from './render/overworldRenderer.js';
-import { createDriftRenderer } from './render/driftRenderer.js';
-import { renderWorldMap } from './render/minimapRenderer.js';
-import { createAudio } from './audio/sfx.js';
+} from './core/gameState.ts';
+import { ISLAND_ORDER, ISLAND_DEFS } from './core/islands.ts';
+import { getBiomeAt, getDayPhase, isNearLitFire } from './core/overworldSim.ts';
+import { createParticleSystem } from './render/particles.ts';
+import { createOverworldRenderer } from './render/overworldRenderer.ts';
+import { createDriftRenderer } from './render/driftRenderer.ts';
+import { renderWorldMap } from './render/minimapRenderer.ts';
+import { createAudio } from './audio/sfx.ts';
 import {
   createInputManager,
   DEFAULT_TOUCH_CONFIG,
   normalizeTouchConfig
-} from './input/inputManager.js';
+} from './input/inputManager.ts';
 
 const SAVE_KEY = 'explore2d_save_v1';
 const CONTROLS_KEY = 'explore2d_controls_v1';

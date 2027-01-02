@@ -1,26 +1,34 @@
 /**
  * Dreamy Floating Lantern Drift cavern renderer.
- * Renders soft rounded stone islands, swirling wind currents, Rhythmic Cross-Gusts,
- * Sunbeam Hoops, Resonant Buds, Star Caches, Drifting Jelly-Wisps, Harmony Bells,
- * luminous spore pads, chime motes, Lantern Pulse waves, Surge aura/trails,
- * on-canvas Flow Combo badge, and 0.5x feathered lantern mist cutouts.
  */
 
-import { RESOURCE_META, DRIFT_TUNING } from '../core/constants.js';
+import { RESOURCE_META, DRIFT_TUNING } from '../core/constants.ts';
+import type { CaveRenderInsets, GameState, ParticleSystem, TierNumber } from '../core/types.ts';
 
-const DRIFT_PALETTE = {
+interface DriftPalette {
+  top: string;
+  mid: string;
+  bot: string;
+  wall: string;
+  island: string;
+  moss: string;
+  accent: string;
+}
+
+const DRIFT_PALETTE: Record<TierNumber, DriftPalette> = {
   1: { top: '#283329', mid: '#1f2b27', bot: '#312c22', wall: '#3e4738', island: '#525f4a', moss: '#88ba6c', accent: '#f3a83b' },
   2: { top: '#14262b', mid: '#183236', bot: '#122126', wall: '#284247', island: '#37585e', moss: '#52dbc7', accent: '#58e8d4' },
   3: { top: '#26384a', mid: '#324a5e', bot: '#212e3d', wall: '#4e6373', island: '#687d8c', moss: '#a8d5f5', accent: '#8bd0ff' },
   4: { top: '#436987', mid: '#5f8aa3', bot: '#385469', wall: '#7896a3', island: '#9eb8b2', moss: '#c2e8a0', accent: '#ffd65c' }
 };
 
-function makeRadialSprite(pxSize, stops) {
+function makeRadialSprite(pxSize: number, stops: ReadonlyArray<readonly [number, string]>): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = pxSize;
   c.height = pxSize;
   const gctx = c.getContext('2d');
+  if (!gctx) return null;
   const r = pxSize / 2;
   const g = gctx.createRadialGradient(r, r, 0, r, r, r);
   for (let i = 0; i < stops.length; i++) {
@@ -31,7 +39,19 @@ function makeRadialSprite(pxSize, stops) {
   return c;
 }
 
-export function createDriftRenderer() {
+export interface DriftRenderer {
+  render: (
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    state: GameState,
+    particles: ParticleSystem,
+    t: number,
+    insets?: CaveRenderInsets
+  ) => void;
+}
+
+export function createDriftRenderer(): DriftRenderer {
   const lightCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
   const lightCtx = lightCanvas ? lightCanvas.getContext('2d') : null;
   const lightMaskSprite = makeRadialSprite(64, [
@@ -51,16 +71,24 @@ export function createDriftRenderer() {
     [0, 'rgba(255, 218, 128, 0.32)'],
     [1, 'rgba(255, 218, 128, 0)']
   ]);
-  let bgGrad = null;
+  let bgGrad: CanvasGradient | null = null;
   let bgGradTier = -1;
   let bgGradTop = -1;
   let bgGradH = -1;
   let camX = 310;
   let camY = 120;
-  let lastCaveId = null;
-  let lastT = null;
+  let lastCaveId: string | null = null;
+  let lastT: number | null = null;
 
-  function render(ctx, width, height, state, particles, t, insets = {}) {
+  function render(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    state: GameState,
+    particles: ParticleSystem,
+    t: number,
+    insets: CaveRenderInsets = {}
+  ): void {
     const cave = state.activeDungeon;
     if (!cave || cave.style !== 'drift') return;
     const p = cave.player;
@@ -68,13 +96,11 @@ export function createDriftRenderer() {
     const lantern = Boolean(state.gear.lantern);
     const simT = cave.simTime ?? t;
 
-    // Dedicated framed window between top HUD and bottom inventory strip
     const topPad = Math.max(0, Math.round(insets.top ?? 0));
     const botPad = Math.max(0, Math.round(insets.bottom ?? 0));
     const playH = Math.max(160, height - topPad - botPad);
     const playCenterY = topPad + playH / 2;
 
-    // Fit full cavern width gracefully on portrait phones
     const scale = Math.max(0.62, Math.min(1.05, width / cave.width));
     const viewW = width / scale;
     const viewH = playH / scale;
@@ -97,8 +123,8 @@ export function createDriftRenderer() {
     const drawCamY = cave.height <= viewH ? cave.height / 2 : Math.max(viewH / 2, Math.min(cave.height - viewH / 2, camY));
 
     const shake = p.shake || 0;
-    const shakeX = shake > 0.05 ? (Math.sin(t * 73) * shake * 1.4) : 0;
-    const shakeY = shake > 0.05 ? (Math.cos(t * 91) * shake * 1.4) : 0;
+    const shakeX = shake > 0.05 ? Math.sin(t * 73) * shake * 1.4 : 0;
+    const shakeY = shake > 0.05 ? Math.cos(t * 91) * shake * 1.4 : 0;
 
     const offX = Math.round(width / 2 - drawCamX * scale + shakeX);
     const offY = Math.round(playCenterY - drawCamY * scale + shakeY);
@@ -106,17 +132,14 @@ export function createDriftRenderer() {
     const minY = drawCamY - viewH / 2 - 130;
     const maxY = drawCamY + viewH / 2 + 130;
 
-    // Clean deep frame behind top/bottom UI bands
     ctx.fillStyle = '#151916';
     ctx.fillRect(0, 0, width, height);
 
-    // Clip cavern cleanly inside its dedicated window
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, topPad, width, playH);
     ctx.clip();
 
-    // 1. Atmospheric gradient backdrop (cached by tier + framed viewport bounds)
     if (!bgGrad || bgGradTier !== cave.tier || bgGradTop !== topPad || bgGradH !== playH) {
       bgGrad = ctx.createLinearGradient(0, topPad, 0, topPad + playH);
       bgGrad.addColorStop(0, pal.top);
@@ -129,13 +152,12 @@ export function createDriftRenderer() {
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, topPad, width, playH);
 
-    // Lantern Surge subtle side speed lines
     if (p.surgeActive) {
       ctx.strokeStyle = 'rgba(255, 232, 138, 0.22)';
       ctx.lineWidth = 2;
       ctx.lineCap = 'round';
       for (let i = 0; i < 8; i++) {
-        const lx = i % 2 === 0 ? 12 + (i * 9) % 34 : width - 12 - (i * 9) % 34;
+        const lx = i % 2 === 0 ? 12 + ((i * 9) % 34) : width - 12 - ((i * 9) % 34);
         const ly = topPad + (((i * 113 + t * 280) % playH) + playH) % playH;
         ctx.beginPath();
         ctx.moveTo(lx, ly);
@@ -144,10 +166,9 @@ export function createDriftRenderer() {
       }
     }
 
-    // Floating background motes (parallax)
     ctx.fillStyle = p.surgeActive ? 'rgba(255, 238, 165, 0.24)' : 'rgba(255, 245, 210, 0.16)';
     for (let i = 0; i < 18; i++) {
-      const mx = ((i * 97 + Math.sin(t * 0.3 + i) * 28) % width + width) % width;
+      const mx = (((i * 97 + Math.sin(t * 0.3 + i) * 28) % width) + width) % width;
       const my = topPad + (((i * 131 - drawCamY * 0.25 + t * 8) % playH) + playH) % playH;
       ctx.beginPath();
       ctx.arc(mx, my, 1.5 + (i % 3), 0, Math.PI * 2);
@@ -158,14 +179,12 @@ export function createDriftRenderer() {
     ctx.translate(offX, offY);
     ctx.scale(scale, scale);
 
-    // Soft glowing cavern walls
     ctx.fillStyle = pal.wall;
     ctx.fillRect(0, 0, 30, cave.height);
     ctx.fillRect(cave.width - 30, 0, 30, cave.height);
     ctx.fillRect(0, 0, cave.width, 52);
     ctx.fillRect(0, cave.height - 46, cave.width, 46);
 
-    // 1b. T3–T4 Rhythmic Cross-Gusts
     if (cave.crossGusts) {
       for (const gust of cave.crossGusts) {
         if (gust.y + gust.h < minY || gust.y - gust.h > maxY) continue;
@@ -179,7 +198,7 @@ export function createDriftRenderer() {
           ctx.lineCap = 'round';
           for (let r = -1; r <= 1; r++) {
             const ry = gust.y + r * 28;
-            const shift = ((simT * 140 * gust.dir + r * 140) % (cave.width - 80) + (cave.width - 80)) % (cave.width - 80) + 40;
+            const shift = (((simT * 140 * gust.dir + r * 140) % (cave.width - 80)) + (cave.width - 80)) % (cave.width - 80) + 40;
             ctx.beginPath();
             ctx.moveTo(shift - gust.dir * 26, ry);
             ctx.lineTo(shift + gust.dir * 26, ry);
@@ -189,7 +208,6 @@ export function createDriftRenderer() {
       }
     }
 
-    // 2. Wind current ribbons
     for (const c of cave.currents) {
       if (c.y + c.r < minY || c.y - c.r > maxY) continue;
       if (c.gateId && cave.gates.some((g) => g.id === c.gateId && g.open)) continue;
@@ -214,7 +232,6 @@ export function createDriftRenderer() {
       ctx.restore();
     }
 
-    // 3. Soft moss-rimmed rock islands
     for (const isl of cave.islands) {
       if (isl.y + isl.r < minY || isl.y - isl.r > maxY) continue;
       ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
@@ -231,7 +248,6 @@ export function createDriftRenderer() {
       ctx.fill();
     }
 
-    // 3b. Resonant Buds (shimmering lotus pods that bloom into updrafts when pulsed!)
     if (cave.buds) {
       for (const bud of cave.buds) {
         if (bud.y + 90 < minY || bud.y - 90 > maxY) continue;
@@ -300,7 +316,6 @@ export function createDriftRenderer() {
       }
     }
 
-    // 3c. Sunbeam Hoops (spinning golden speed rings!)
     if (cave.hoops) {
       for (const h of cave.hoops) {
         if (h.y + 60 < minY || h.y - 60 > maxY) continue;
@@ -323,7 +338,6 @@ export function createDriftRenderer() {
       }
     }
 
-    // 3d. Star Caches (side-alcove sparkling treasure prisms)
     if (cave.caches) {
       for (const c of cave.caches) {
         if (c.y + 60 < minY || c.y - 60 > maxY) continue;
@@ -363,7 +377,6 @@ export function createDriftRenderer() {
       }
     }
 
-    // 4. Bouncy luminous spore pads
     for (const sp of cave.spores) {
       if (sp.y + sp.r * 2 < minY || sp.y - sp.r * 2 > maxY) continue;
       const s = 1 + sp.pulse * 0.35;
@@ -384,7 +397,6 @@ export function createDriftRenderer() {
       ctx.fill();
     }
 
-    // 4b. T2–T4 Drifting Jelly-Wisps
     if (cave.wisps) {
       for (const w of cave.wisps) {
         if (w.y + 48 < minY || w.y - 48 > maxY) continue;
@@ -419,7 +431,6 @@ export function createDriftRenderer() {
       }
     }
 
-    // 5. Optional Harmony Bell (T3–T4 bonus skill-shot)
     if (cave.harmonyBell && cave.harmonyBell.y + 60 >= minY && cave.harmonyBell.y - 60 <= maxY) {
       const hb = cave.harmonyBell;
       const pulse = 0.9 + 0.1 * Math.sin(t * 5);
@@ -437,7 +448,6 @@ export function createDriftRenderer() {
       ctx.fill();
     }
 
-    // 5b. Crystal bell & soft root curtain gate
     for (const g of cave.gates) {
       if (g.y + 60 < minY && g.bellY + 60 < minY) continue;
       if (g.y - 60 > maxY && g.bellY - 60 > maxY) continue;
@@ -456,7 +466,6 @@ export function createDriftRenderer() {
         ctx.globalAlpha = 1;
       }
 
-      // Guide conduit from crystal bell to root curtain
       ctx.strokeStyle = g.open ? 'rgba(94, 242, 219, 0.45)' : 'rgba(245, 186, 82, 0.32)';
       ctx.lineWidth = 2;
       ctx.setLineDash([5, 6]);
@@ -466,7 +475,6 @@ export function createDriftRenderer() {
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Bell crystal
       const pulse = 0.85 + 0.15 * Math.sin(t * 4);
       ctx.fillStyle = g.open ? '#5ef2db' : '#f5b042';
       ctx.beginPath();
@@ -478,7 +486,6 @@ export function createDriftRenderer() {
       ctx.fill();
     }
 
-    // 6. Floating chime motes
     for (const ch of cave.chimes) {
       if (ch.collected) continue;
       if (ch.y + 30 < minY || ch.y - 30 > maxY) continue;
@@ -498,7 +505,6 @@ export function createDriftRenderer() {
       ctx.fill();
     }
 
-    // 7. Entry daylight shaft (no top exit portal) & bottom Relic Sanctum portal
     if (minY < 240) {
       const shaftGrad = ctx.createLinearGradient(0, 52, 0, 215);
       shaftGrad.addColorStop(0, 'rgba(255, 240, 195, 0.28)');
@@ -516,7 +522,7 @@ export function createDriftRenderer() {
     }
 
     if (maxY > cave.relicPos.y - 80) {
-      const drawPortal = (x, y, rad = 26) => {
+      const drawPortal = (x: number, y: number, rad = 26): void => {
         const pulse = 0.88 + 0.12 * Math.sin(t * 3.5);
         ctx.fillStyle = 'rgba(255, 222, 130, 0.22)';
         ctx.beginPath();
@@ -555,7 +561,6 @@ export function createDriftRenderer() {
       }
     }
 
-    // 7b. Lantern Pulse Wave
     if (p.pulseWave) {
       const pw = p.pulseWave;
       const alpha = Math.max(0, pw.life / pw.maxLife);
@@ -570,7 +575,6 @@ export function createDriftRenderer() {
       ctx.fill();
     }
 
-    // 8. Golden / Surge ribbon trail
     if (p.trail.length > 2) {
       for (let i = 1; i < p.trail.length; i++) {
         const a = p.trail[i - 1];
@@ -591,7 +595,6 @@ export function createDriftRenderer() {
       }
     }
 
-    // 9. Floating lantern-explorer
     const haloRad = p.surgeActive ? (lantern ? 140 : 108) : (lantern ? 115 : 72);
     const haloSprite = p.surgeActive ? haloSurgeSprite : lantern ? haloLanternSprite : haloWarmSprite;
     if (haloSprite) {
@@ -653,9 +656,8 @@ export function createDriftRenderer() {
     ctx.restore();
 
     particles.render(ctx);
-    ctx.restore(); // exit world transform
+    ctx.restore();
 
-    // 10. 0.5x feathered atmospheric mist bands (skipped completely if off-screen!)
     const anyBandVisible = cave.darkBands.some((db) => {
       const sy0 = db.y0 * scale + offY;
       const sy1 = db.y1 * scale + offY;
@@ -692,7 +694,7 @@ export function createDriftRenderer() {
       }
 
       lightCtx.globalCompositeOperation = 'destination-out';
-      const punch = (wx, wy, rad) => {
+      const punch = (wx: number, wy: number, rad: number): void => {
         const sx = (wx * scale + offX) * ls;
         const sy = (wy * scale + offY) * ls;
         const sr = rad * scale * ls;
@@ -727,14 +729,12 @@ export function createDriftRenderer() {
       ctx.drawImage(lightCanvas, 0, 0, width, height);
     }
 
-    ctx.restore(); // exit framed window clip
+    ctx.restore();
 
-    // Subtle hairline borders separating the top/bottom UI bands from the cavern
     ctx.fillStyle = 'rgba(242, 232, 206, 0.14)';
     if (topPad > 0) ctx.fillRect(0, topPad, width, 1);
     if (botPad > 0) ctx.fillRect(0, height - botPad - 1, width, 1);
 
-    // Compact on-canvas Flow Combo & Surge pill (top-right inside framed window)
     if (p.flowCombo >= 2) {
       const pw = p.surgeActive ? 112 : 76;
       const ph = 30;
@@ -762,7 +762,6 @@ export function createDriftRenderer() {
       ctx.fillText(p.surgeActive ? `×${p.flowCombo} SURGE!` : `×${p.flowCombo} Flow`, px + pw / 2, py + 12);
     }
 
-    // Centered directional pill inside the framed window pointing down toward Bell / Relic / Exit
     const closedGate = cave.gates.find((g) => !g.open);
     let labelTarget = cave.relicPos;
     let labelPrefix = cave.relicCollected ? 'Exit' : cave.isMasteryRun ? 'Crown' : 'Relic';

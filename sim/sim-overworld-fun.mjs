@@ -4,9 +4,9 @@
  */
 
 import assert from 'node:assert/strict';
-import { BIOME, OW_TILE, RESOURCE, STRUCTURE, SURVIVAL, WEATHER_TYPES } from '../src/core/constants.js';
-import { createGameState, stepGame, triggerAction, upgradeHearth, craftRecipe } from '../src/core/gameState.js';
-import { tileIndex, isPassableOverworld } from '../src/core/worldGen.js';
+import { BIOME, OW_TILE, RESOURCE, STRUCTURE, SURVIVAL, WEATHER_TYPES } from '../src/core/constants.ts';
+import { createGameState, stepGame, triggerAction, upgradeHearth, craftRecipe } from '../src/core/gameState.ts';
+import { tileIndex, isPassableOverworld } from '../src/core/worldGen.ts';
 
 const NUM_SEEDS = 20;
 const DT = 0.1;

@@ -2,10 +2,11 @@
  * Crisp minimap and expandable full world map renderer.
  */
 
-import { WORLD_SIZE, OW_TILE, BIOME, STRUCTURE, TIER_INFO } from '../core/constants.js';
-import { tileIndex } from '../core/worldGen.js';
+import { WORLD_SIZE, OW_TILE, BIOME, STRUCTURE, TIER_INFO } from '../core/constants.ts';
+import { tileIndex } from '../core/worldGen.ts';
+import type { BiomeId, GameState, WorldState } from '../core/types.ts';
 
-const MAP_COLORS = {
+const MAP_COLORS: Record<BiomeId, string> = {
   [BIOME.WATER]: '#4f99b8',
   [BIOME.CHASM]: '#23303a',
   [BIOME.MEADOW]: '#7daa62',
@@ -23,22 +24,31 @@ const MAP_COLORS = {
   [BIOME.HOT_SPRING]: '#62c8c9'
 };
 
-const FOG_RGB = [27, 36, 44];
-const BRIDGE_RGB = [181, 132, 80];
+type Rgb = readonly [number, number, number];
+const FOG_RGB: Rgb = [27, 36, 44];
+const BRIDGE_RGB: Rgb = [181, 132, 80];
 
-function hexToRgb(hex) {
+function hexToRgb(hex: string): Rgb {
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-const MAP_RGB = {};
+const MAP_RGB: Record<number, Rgb> = {};
 for (const [k, v] of Object.entries(MAP_COLORS)) {
-  MAP_RGB[k] = hexToRgb(v);
+  MAP_RGB[Number(k)] = hexToRgb(v);
 }
 
-const mapCacheByWorld = new WeakMap();
+interface TerrainMapCache {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  imgData: ImageData;
+  mapDim: number;
+  worldSize: number;
+}
 
-function setPixel(data, mapDim, px, py, rgb) {
+const mapCacheByWorld = new WeakMap<WorldState, TerrainMapCache>();
+
+function setPixel(data: Uint8ClampedArray, mapDim: number, px: number, py: number, rgb: Rgb): void {
   const o = (py * mapDim + px) * 4;
   data[o] = rgb[0];
   data[o + 1] = rgb[1];
@@ -46,7 +56,7 @@ function setPixel(data, mapDim, px, py, rgb) {
   data[o + 3] = 255;
 }
 
-function getOrUpdateTerrainCache(world, size) {
+function getOrUpdateTerrainCache(world: WorldState, size: number): TerrainMapCache | null {
   if (typeof document === 'undefined') return null;
   const mapDim = Math.min(size, 256);
   let cache = mapCacheByWorld.get(world);
@@ -57,6 +67,7 @@ function getOrUpdateTerrainCache(world, size) {
     off.width = mapDim;
     off.height = mapDim;
     const offCtx = off.getContext('2d');
+    if (!offCtx) return null;
     const imgData = offCtx.createImageData(mapDim, mapDim);
     cache = { canvas: off, ctx: offCtx, imgData, mapDim, worldSize: size };
     mapCacheByWorld.set(world, cache);
@@ -117,7 +128,12 @@ function getOrUpdateTerrainCache(world, size) {
   return cache;
 }
 
-export function renderWorldMap(ctx, sizePx, state, showAllEntrances = false) {
+export function renderWorldMap(
+  ctx: CanvasRenderingContext2D,
+  sizePx: number,
+  state: GameState,
+  showAllEntrances = false
+): void {
   const world = state.world;
   const size = world.size || WORLD_SIZE;
   const scale = sizePx / size;
@@ -135,13 +151,12 @@ export function renderWorldMap(ctx, sizePx, state, showAllEntrances = false) {
       for (let tx = 0; tx < size; tx++) {
         const idx = tileIndex(tx, ty, size);
         if (!world.discovered[idx]) continue;
-        ctx.fillStyle = world.bridgeTiles.has(idx) ? '#b58450' : MAP_COLORS[world.tiles[idx]];
+        ctx.fillStyle = world.bridgeTiles.has(idx) ? '#b58450' : MAP_COLORS[world.tiles[idx] as BiomeId];
         ctx.fillRect(tx * scale, ty * scale, scale + 0.35, scale + 0.35);
       }
     }
   }
 
-  // Draw structures (campfires, hearth, waystones, wind chimes)
   for (const st of world.structures) {
     ctx.fillStyle = st.type === STRUCTURE.WAYSTONE ? '#ffd36b' : st.type === STRUCTURE.WIND_CHIME ? '#68f0df' : '#ff8c3a';
     ctx.beginPath();
@@ -149,7 +164,6 @@ export function renderWorldMap(ctx, sizePx, state, showAllEntrances = false) {
     ctx.fill();
   }
 
-  // Draw Chime Shrines (diamond icon, bright gold when solved)
   if (world.shrines) {
     for (const sh of world.shrines) {
       const disc = world.discovered[tileIndex(sh.tx, sh.ty, size)];
@@ -170,7 +184,6 @@ export function renderWorldMap(ctx, sizePx, state, showAllEntrances = false) {
     }
   }
 
-  // Draw active Starfall Shards
   if (state.weather?.starfalls) {
     for (const sf of state.weather.starfalls) {
       if (sf.collected) continue;
@@ -186,7 +199,6 @@ export function renderWorldMap(ctx, sizePx, state, showAllEntrances = false) {
     }
   }
 
-  // Draw dungeon entrances (discovered, or all Tier 1-2 faintly as compass hints)
   for (const ent of world.entrances) {
     const disc = world.discovered[tileIndex(ent.tx, ent.ty, size)];
     if (!disc && !showAllEntrances && ent.tier > 2) continue;
@@ -205,7 +217,6 @@ export function renderWorldMap(ctx, sizePx, state, showAllEntrances = false) {
     ctx.globalAlpha = 1;
   }
 
-  // Draw Ancient Portals (glowing teal/gold ring when active, muted stone ring when dormant)
   if (world.portals) {
     for (const pt of world.portals) {
       const disc = world.discovered[tileIndex(pt.tx, pt.ty, size)];
@@ -225,7 +236,6 @@ export function renderWorldMap(ctx, sizePx, state, showAllEntrances = false) {
     }
   }
 
-  // Player dot
   const px = (state.player.x / OW_TILE) * scale;
   const py = (state.player.y / OW_TILE) * scale;
   ctx.fillStyle = '#ffffff';

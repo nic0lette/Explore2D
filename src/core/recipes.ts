@@ -2,9 +2,17 @@
  * Crafting recipes for placeable surface structures, consumables, and gear.
  */
 
-import { RESOURCE, STRUCTURE, HEARTH_TIERS } from './constants.js';
+import { RESOURCE, STRUCTURE, HEARTH_TIERS } from './constants.ts';
+import type {
+  GameState,
+  Inventory,
+  NextHearthUpgrade,
+  Recipe,
+  ResourceCost,
+  ResourceId
+} from './types.ts';
 
-export const RECIPES = [
+export const RECIPES: Recipe[] = [
   // Placeable surface structures
   {
     id: 'campfire',
@@ -124,39 +132,47 @@ export const RECIPES = [
   }
 ];
 
-export const RECIPE_BY_ID = Object.fromEntries(RECIPES.map((r) => [r.id, r]));
+export const RECIPE_BY_ID: Record<string, Recipe> = Object.fromEntries(RECIPES.map((r) => [r.id, r]));
 
-export function canAfford(inventory, recipeOrCost) {
-  const cost = recipeOrCost?.cost ?? recipeOrCost;
+function extractCost(recipeOrCost: Recipe | ResourceCost | null | undefined): ResourceCost | null {
+  if (!recipeOrCost) return null;
+  if ('cost' in recipeOrCost && recipeOrCost.cost && typeof recipeOrCost.cost === 'object') {
+    return recipeOrCost.cost as ResourceCost;
+  }
+  return recipeOrCost as ResourceCost;
+}
+
+export function canAfford(inventory: Partial<Inventory>, recipeOrCost: Recipe | ResourceCost | null | undefined): boolean {
+  const cost = extractCost(recipeOrCost);
   if (!cost) return false;
-  for (const [res, amt] of Object.entries(cost)) {
+  for (const [res, amt] of Object.entries(cost) as Array<[ResourceId, number]>) {
     if ((inventory[res] || 0) < amt) return false;
   }
   return true;
 }
 
-export function spendCost(inventory, recipeOrCost) {
-  const cost = recipeOrCost?.cost ?? recipeOrCost;
+export function spendCost(inventory: Inventory, recipeOrCost: Recipe | ResourceCost | null | undefined): boolean {
+  const cost = extractCost(recipeOrCost);
   if (!cost || !canAfford(inventory, cost)) return false;
-  for (const [res, amt] of Object.entries(cost)) {
+  for (const [res, amt] of Object.entries(cost) as Array<[ResourceId, number]>) {
     inventory[res] = (inventory[res] || 0) - amt;
   }
   return true;
 }
 
-export function missingItems(inventory, recipe) {
-  const missing = {};
-  for (const [res, amt] of Object.entries(recipe.cost)) {
+export function missingItems(inventory: Partial<Inventory>, recipe: { cost: ResourceCost }): ResourceCost {
+  const missing: ResourceCost = {};
+  for (const [res, amt] of Object.entries(recipe.cost) as Array<[ResourceId, number]>) {
     const have = inventory[res] || 0;
     if (have < amt) missing[res] = amt - have;
   }
   return missing;
 }
 
-export function getNextHearthUpgrade(state) {
+export function getNextHearthUpgrade(state: Pick<GameState, 'hearthLevel' | 'hasSunstone' | 'inventory'>): NextHearthUpgrade | null {
   const curLevel = state.hearthLevel || 1;
   const next = HEARTH_TIERS[curLevel + 1];
-  if (!next) return null;
+  if (!next || !next.cost) return null;
   const cost = state.hasSunstone && next.sunstoneAltCost ? next.sunstoneAltCost : next.cost;
   return {
     ...next,

@@ -9,12 +9,11 @@ import {
   STRUCTURE,
   RESOURCE,
   OW_PLAYER,
-  HEARTH_TIERS,
   WEATHER_TYPES
-} from './constants.js';
-import { RECIPES, RECIPE_BY_ID, canAfford, spendCost, missingItems, getNextHearthUpgrade } from './recipes.js';
-import { tileIndex } from './worldGen.js';
-import { generateIsland, ISLAND_DEFS } from './islands.js';
+} from './constants.ts';
+import { RECIPES, RECIPE_BY_ID, canAfford, spendCost, missingItems, getNextHearthUpgrade } from './recipes.ts';
+import { tileIndex } from './worldGen.ts';
+import { generateIsland, ISLAND_DEFS } from './islands.ts';
 import {
   stepOverworld,
   canStandAtWorldPos,
@@ -24,10 +23,26 @@ import {
   revealFog,
   performCozyRescue,
   gatherNode
-} from './overworldSim.js';
-import { generateDriftCave, stepDriftCave } from './driftDungeon.js';
+} from './overworldSim.ts';
+import { generateDriftCave, stepDriftCave } from './driftDungeon.ts';
+import type {
+  ActionResult,
+  DungeonEntrance,
+  GameEvent,
+  GameMode,
+  GameState,
+  GearId,
+  InputSnapshot,
+  IslandDelta,
+  IslandId,
+  Portal,
+  ResourceId,
+  Structure,
+  StructureType,
+  WorldState
+} from './types.ts';
 
-function encodeBitsetBase64(flags) {
+function encodeBitsetBase64(flags: Uint8Array): string {
   const len = flags.length;
   const bytes = new Uint8Array((len + 7) >> 3);
   for (let i = 0; i < len; i++) {
@@ -41,7 +56,7 @@ function encodeBitsetBase64(flags) {
   return btoa(bin);
 }
 
-function decodeBitsetBase64(b64, target) {
+function decodeBitsetBase64(b64: string, target: Uint8Array): void {
   const bin = atob(b64);
   const byteLen = bin.length;
   const maxTiles = target.length;
@@ -57,14 +72,26 @@ function decodeBitsetBase64(b64, target) {
   }
 }
 
-export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy', size, islandId = 'hearth_isle' } = {}) {
+export interface CreateGameStateOptions {
+  seed?: string;
+  mode?: GameMode;
+  size?: number;
+  islandId?: IslandId;
+}
+
+export function createGameState({
+  seed = 'moss-meadow-24',
+  mode = 'cozy',
+  size,
+  islandId = 'hearth_isle'
+}: CreateGameStateOptions = {}): GameState {
   const world = generateIsland(seed, islandId, size ? { size } : undefined);
   const startX = (world.spawn.tx + 0.5) * OW_TILE;
   const startY = (world.spawn.ty + 1.2) * OW_TILE;
-  const unlockedIslands = new Set(['hearth_isle']);
+  const unlockedIslands = new Set<IslandId>(['hearth_isle']);
   unlockedIslands.add(world.islandId || islandId);
 
-  const state = {
+  const state: GameState = {
     version: 1,
     seed: world.seed,
     currentIslandId: world.islandId || 'hearth_isle',
@@ -73,7 +100,7 @@ export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy', size, 
     islandDeltas: {},
     mode: mode === 'explorer' ? 'explorer' : 'cozy',
     caveStyle: 'drift',
-    scene: 'overworld', // 'overworld' | 'dungeon'
+    scene: 'overworld',
     elapsedSec: 0,
     day: 1,
     timeOfDay: SURVIVAL.START_TIME_OF_DAY,
@@ -111,6 +138,7 @@ export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy', size, 
       nearFire: true,
       walkPhase: 0,
       autoInteract: null,
+      autoExitLock: null,
       dashTimer: 0,
       dashCooldown: 0,
       dashDirX: 0,
@@ -154,7 +182,7 @@ export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy', size, 
     activeDungeon: null,
     activeEntrance: null,
     interactable: null,
-    placementMode: null, // null | 'campfire' | 'bridge' | 'waystone' | 'wind_chime'
+    placementMode: null,
     stats: {
       gathered: 0,
       crafted: 0,
@@ -176,7 +204,7 @@ export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy', size, 
   return state;
 }
 
-function snapshotIslandDelta(world) {
+function snapshotIslandDelta(world: WorldState): IslandDelta {
   const placedStructures = world.structures.filter((s) => s.id !== 'hearth-spawn');
   return {
     size: world.size,
@@ -187,7 +215,7 @@ function snapshotIslandDelta(world) {
   };
 }
 
-function applyIslandDelta(state, world, delta) {
+function applyIslandDelta(state: GameState, world: WorldState, delta: IslandDelta | undefined): void {
   const baseStructures = world.structures.filter((s) => s.id === 'hearth-spawn');
   if (delta) {
     if (Array.isArray(delta.placedStructures)) {
@@ -207,7 +235,6 @@ function applyIslandDelta(state, world, delta) {
       }
     }
   }
-  // Sync global solved shrines and repaired portals onto the active island
   if (state.solvedShrines && world.shrines) {
     for (const sh of world.shrines) {
       if (state.solvedShrines.has(sh.id)) {
@@ -225,11 +252,11 @@ function applyIslandDelta(state, world, delta) {
   if (world.dirtyMapTiles) world.dirtyMapTiles.length = 0;
 }
 
-export function repairPortal(state, portal, events = []) {
+export function repairPortal(state: GameState, portal: Portal | null | undefined, events: GameEvent[] = []): ActionResult {
   if (!portal) return { ok: false, reason: 'no_portal' };
   if (portal.repaired) return { ok: false, reason: 'already_repaired' };
-  if (!canAfford(state.inventory, portal.cost)) {
-    const missing = missingItems(state.inventory, { cost: portal.cost });
+  if (!portal.cost || !canAfford(state.inventory, portal.cost)) {
+    const missing = missingItems(state.inventory, { cost: portal.cost || {} });
     events.push({ type: 'portal_need_resources', portal, missing });
     return { ok: false, reason: 'missing_resources', missing };
   }
@@ -256,7 +283,7 @@ export function repairPortal(state, portal, events = []) {
   return { ok: true, action: 'portal_repaired', targetIslandId: portal.targetIslandId };
 }
 
-function executeIslandTravel(state, targetIslandId, events = []) {
+function executeIslandTravel(state: GameState, targetIslandId: IslandId, events: GameEvent[] = []): void {
   const prevIslandId = state.currentIslandId || 'hearth_isle';
   if (!state.islandDeltas) state.islandDeltas = {};
   state.islandDeltas[prevIslandId] = snapshotIslandDelta(state.world);
@@ -302,7 +329,12 @@ function executeIslandTravel(state, targetIslandId, events = []) {
   });
 }
 
-export function travelToIsland(state, targetIslandId, events = [], { instantTransition = false } = {}) {
+export function travelToIsland(
+  state: GameState,
+  targetIslandId: IslandId,
+  events: GameEvent[] = [],
+  { instantTransition = false }: { instantTransition?: boolean } = {}
+): ActionResult {
   if (!ISLAND_DEFS[targetIslandId]) return { ok: false, reason: 'unknown_island' };
   if (!state.unlockedIslands || !state.unlockedIslands.has(targetIslandId)) {
     return { ok: false, reason: 'locked_island' };
@@ -318,7 +350,7 @@ export function travelToIsland(state, targetIslandId, events = [], { instantTran
   return { ok: true, action: 'island_travel', targetIslandId };
 }
 
-export function enterDungeonInstant(state, entrance, events = []) {
+export function enterDungeonInstant(state: GameState, entrance: DungeonEntrance, events: GameEvent[] = []): void {
   const dg = generateDriftCave(state.seed, entrance.id, entrance.tier);
   if (state.clearedDungeons.has(entrance.id)) {
     dg.isMasteryRun = true;
@@ -340,7 +372,7 @@ export function enterDungeonInstant(state, entrance, events = []) {
   events.push({ type: 'enter_dungeon', entrance, dungeon: dg, style: 'drift', isMasteryRun: dg.isMasteryRun });
 }
 
-export function exitDungeonInstant(state, events = []) {
+export function exitDungeonInstant(state: GameState, events: GameEvent[] = []): void {
   const ent = state.activeEntrance;
   state.scene = 'overworld';
   state.activeDungeon = null;
@@ -362,7 +394,11 @@ export function exitDungeonInstant(state, events = []) {
   events.push({ type: 'exit_dungeon', entrance: ent });
 }
 
-export function triggerAction(state, events = [], { instantTransition = false } = {}) {
+export function triggerAction(
+  state: GameState,
+  events: GameEvent[] = [],
+  { instantTransition = false }: { instantTransition?: boolean } = {}
+): ActionResult {
   if (state.scene === 'dungeon') {
     const nearPortal = Boolean(state.activeDungeon?.player?.nearPortal);
     if (nearPortal) {
@@ -376,7 +412,6 @@ export function triggerAction(state, events = [], { instantTransition = false } 
     return { ok: false, action: 'none' };
   }
 
-  // Placement mode confirms building on tile
   if (state.placementMode) {
     return placeStructure(state, state.placementMode, events);
   }
@@ -386,7 +421,7 @@ export function triggerAction(state, events = [], { instantTransition = false } 
   if (!inter) return { ok: false, action: 'none' };
 
   if (inter.kind === 'satchel') {
-    for (const [res, amt] of Object.entries(inter.target.items)) {
+    for (const [res, amt] of Object.entries(inter.target.items) as Array<[ResourceId, number]>) {
       state.inventory[res] = (state.inventory[res] || 0) + amt;
     }
     state.world.droppedSatchels = state.world.droppedSatchels.filter((s) => s.id !== inter.target.id);
@@ -422,7 +457,7 @@ export function triggerAction(state, events = [], { instantTransition = false } 
     const homeNode = hearth || { tx: state.world.spawn.tx, ty: state.world.spawn.ty, type: 'spawn' };
     const waystones = state.world.structures.filter((s) => s.type === STRUCTURE.WAYSTONE);
     if ((state.hearthLevel || 1) >= 3 && waystones.length >= 2) {
-      const nodes = [homeNode, ...waystones];
+      const nodes: Array<{ id?: string; tx: number; ty: number; type: string }> = [homeNode, ...waystones];
       const curIdx = nodes.findIndex((s) => s.id && s.id === inter.target.id);
       const next = nodes[(curIdx + 1) % nodes.length];
       state.player.x = (next.tx + 0.5) * OW_TILE;
@@ -465,7 +500,7 @@ export function triggerAction(state, events = [], { instantTransition = false } 
   return { ok: false, action: 'none' };
 }
 
-export function upgradeHearth(state, events = []) {
+export function upgradeHearth(state: GameState, events: GameEvent[] = []): ActionResult {
   const hearth = state.world.structures.find((s) => s.type === STRUCTURE.HEARTH);
   if (!hearth) return { ok: false, reason: 'no_hearth_on_island' };
   const next = getNextHearthUpgrade(state);
@@ -488,7 +523,7 @@ export function upgradeHearth(state, events = []) {
   return { ok: true, level: next.level, name: next.name };
 }
 
-export function eatBerry(state, events = []) {
+export function eatBerry(state: GameState, events: GameEvent[] = []): ActionResult {
   if ((state.inventory[RESOURCE.BERRY] || 0) < 1) return { ok: false, reason: 'no_berry' };
   state.inventory[RESOURCE.BERRY] -= 1;
   state.energy = Math.min(SURVIVAL.MAX_ENERGY, state.energy + SURVIVAL.BERRY_ENERGY);
@@ -497,11 +532,11 @@ export function eatBerry(state, events = []) {
   return { ok: true };
 }
 
-export function craftRecipe(state, recipeId, events = []) {
+export function craftRecipe(state: GameState, recipeId: string, events: GameEvent[] = []): ActionResult {
   const recipe = RECIPE_BY_ID[recipeId];
   if (!recipe) return { ok: false, reason: 'unknown_recipe' };
 
-  if (recipe.kind === 'gear' && state.gear[recipeId]) {
+  if (recipe.kind === 'gear' && state.gear[recipeId as GearId]) {
     return { ok: false, reason: 'already_crafted' };
   }
   if (recipe.requiresNearFire && !isNearLitFire(state.world, state.player.x, state.player.y, state.hearthLevel)) {
@@ -511,7 +546,7 @@ export function craftRecipe(state, recipeId, events = []) {
     return { ok: false, reason: 'missing_resources' };
   }
 
-  if (recipe.kind === 'structure') {
+  if (recipe.kind === 'structure' && recipe.structureType) {
     state.placementMode = recipe.structureType;
     events.push({ type: 'placement_start', structureType: recipe.structureType });
     return { ok: true, action: 'enter_placement', structureType: recipe.structureType };
@@ -534,7 +569,7 @@ export function craftRecipe(state, recipeId, events = []) {
   }
 
   if (recipe.kind === 'gear') {
-    state.gear[recipeId] = true;
+    state.gear[recipeId as GearId] = true;
     events.push({ type: 'gear_crafted', gearId: recipeId, name: recipe.name, x: state.player.x, y: state.player.y });
     return { ok: true, action: 'gear_crafted', gearId: recipeId };
   }
@@ -542,7 +577,7 @@ export function craftRecipe(state, recipeId, events = []) {
   return { ok: false, reason: 'unsupported' };
 }
 
-export function placeStructure(state, structureType, events = []) {
+export function placeStructure(state: GameState, structureType: StructureType, events: GameEvent[] = []): ActionResult {
   if (state.scene !== 'overworld') return { ok: false, reason: 'not_overworld' };
   const recipe = RECIPES.find((r) => r.kind === 'structure' && r.structureType === structureType);
   if (!recipe) return { ok: false, reason: 'unknown_structure' };
@@ -564,7 +599,7 @@ export function placeStructure(state, structureType, events = []) {
   }
 
   const entId = (state.nextEntityId = (state.nextEntityId || 1) + 1);
-  const st = {
+  const st: Structure = {
     id: `${structureType}-${entId}`,
     type: structureType,
     tx: spot.tx,
@@ -584,13 +619,13 @@ export function placeStructure(state, structureType, events = []) {
   return { ok: true, structure: st };
 }
 
-export function startTransition(state, onMid) {
+export function startTransition(state: GameState, onMid: (events: GameEvent[]) => void): void {
   if (state.transition.active) return;
   state.transition = { active: true, phase: 'out', alpha: 0, onMid };
 }
 
-export function stepGame(state, dt, input = {}) {
-  const events = [];
+export function stepGame(state: GameState, dt: number, input: InputSnapshot = {}): GameEvent[] {
+  const events: GameEvent[] = [];
 
   if (state.transition.active) {
     const tr = state.transition;
@@ -628,7 +663,7 @@ export function stepGame(state, dt, input = {}) {
   return events;
 }
 
-export function serializeState(state) {
+export function serializeState(state: GameState): string {
   const curDelta = snapshotIslandDelta(state.world);
   const islandDeltas = { ...(state.islandDeltas || {}), [state.currentIslandId || 'hearth_isle']: curDelta };
   return JSON.stringify({
@@ -666,13 +701,19 @@ export function serializeState(state) {
   });
 }
 
-export function deserializeState(rawJson) {
+export function deserializeState(rawJson: string | null): GameState | null {
+  if (!rawJson) return null;
   try {
-    const data = JSON.parse(rawJson);
-    if (!data || data.version !== 1 || !data.seed) return null;
-    const islandId = data.currentIslandId && ISLAND_DEFS[data.currentIslandId] ? data.currentIslandId : 'hearth_isle';
-    const size = Number.isInteger(data.worldSize) && data.worldSize >= 64 ? data.worldSize : undefined;
-    const state = createGameState({ seed: data.seed, mode: data.mode || 'cozy', size, islandId });
+    const data = JSON.parse(rawJson) as Record<string, unknown>;
+    if (!data || data.version !== 1 || typeof data.seed !== 'string' || !data.seed) return null;
+    const rawIslandId = data.currentIslandId;
+    const islandId: IslandId =
+      typeof rawIslandId === 'string' && rawIslandId in ISLAND_DEFS
+        ? (rawIslandId as IslandId)
+        : 'hearth_isle';
+    const rawSize = data.worldSize;
+    const size = typeof rawSize === 'number' && Number.isInteger(rawSize) && rawSize >= 64 ? rawSize : undefined;
+    const state = createGameState({ seed: data.seed, mode: data.mode === 'explorer' ? 'explorer' : 'cozy', size, islandId });
     state.elapsedSec = Number(data.elapsedSec) || 0;
     state.day = Number(data.day) || 1;
     state.timeOfDay = typeof data.timeOfDay === 'number' ? data.timeOfDay : SURVIVAL.START_TIME_OF_DAY;
@@ -681,57 +722,72 @@ export function deserializeState(rawJson) {
     state.hasSunstone = Boolean(data.hasSunstone);
     state.victoryShown = Boolean(data.victoryShown);
     state.hearthLevel = Math.max(1, Math.min(4, Number(data.hearthLevel) || 1));
-    state.unlockedIslands = new Set(Array.isArray(data.unlockedIslands) && data.unlockedIslands.length ? data.unlockedIslands : ['hearth_isle']);
+
+    const unlocked = Array.isArray(data.unlockedIslands) && data.unlockedIslands.length
+      ? data.unlockedIslands.filter((id): id is IslandId => typeof id === 'string' && id in ISLAND_DEFS)
+      : ['hearth_isle' as IslandId];
+    state.unlockedIslands = new Set<IslandId>(unlocked);
     state.unlockedIslands.add('hearth_isle');
     state.unlockedIslands.add(islandId);
-    state.repairedPortals = new Set(Array.isArray(data.repairedPortals) ? data.repairedPortals : []);
-    state.islandDeltas = data.islandDeltas && typeof data.islandDeltas === 'object' ? { ...data.islandDeltas } : {};
+
+    state.repairedPortals = new Set(Array.isArray(data.repairedPortals) ? data.repairedPortals.filter((x): x is string => typeof x === 'string') : []);
+    state.islandDeltas = data.islandDeltas && typeof data.islandDeltas === 'object'
+      ? { ...(data.islandDeltas as Partial<Record<IslandId, IslandDelta>>) }
+      : {};
+
     if (data.caveMastery && typeof data.caveMastery === 'object') {
-      state.caveMastery = { ...data.caveMastery };
+      state.caveMastery = { ...(data.caveMastery as GameState['caveMastery']) };
     }
     if (Array.isArray(data.solvedShrines)) {
-      state.solvedShrines = new Set(data.solvedShrines);
+      state.solvedShrines = new Set(data.solvedShrines.filter((x): x is string => typeof x === 'string'));
     }
     if (data.buffs && typeof data.buffs === 'object') {
+      const buffs = data.buffs as Record<string, unknown>;
       state.buffs = {
-        hearthBlessing: Number(data.buffs.hearthBlessing) || 0,
-        tailwind: Number(data.buffs.tailwind) || 0,
-        flowElixir: Number(data.buffs.flowElixir) || 0
+        hearthBlessing: Number(buffs.hearthBlessing) || 0,
+        tailwind: Number(buffs.tailwind) || 0,
+        flowElixir: Number(buffs.flowElixir) || 0
       };
     }
+
     if (data.inventory && typeof data.inventory === 'object') {
-      for (const k of Object.keys(state.inventory)) {
-        const val = Number(data.inventory[k]);
+      const inv = data.inventory as Record<string, unknown>;
+      for (const k of Object.keys(state.inventory) as ResourceId[]) {
+        const val = Number(inv[k]);
         if (Number.isFinite(val) && val >= 0) {
           state.inventory[k] = val;
         }
       }
     }
     if (data.gear && typeof data.gear === 'object') {
-      for (const k of Object.keys(state.gear)) {
-        if (k in data.gear) {
-          state.gear[k] = Boolean(data.gear[k]);
+      const g = data.gear as Record<string, unknown>;
+      for (const k of Object.keys(state.gear) as GearId[]) {
+        if (k in g) {
+          state.gear[k] = Boolean(g[k]);
         }
       }
     }
     if (Array.isArray(data.clearedDungeons)) {
-      state.clearedDungeons = new Set(data.clearedDungeons);
+      state.clearedDungeons = new Set(data.clearedDungeons.filter((x): x is string => typeof x === 'string'));
     }
-    const delta = state.islandDeltas[islandId] || {
-      placedStructures: data.placedStructures,
-      bridgeTiles: data.bridgeTiles,
-      droppedSatchels: data.droppedSatchels,
-      discoveredB64: data.discoveredB64,
-      discoveredArr: data.discoveredArr
+
+    const delta: IslandDelta = state.islandDeltas[islandId] || {
+      placedStructures: data.placedStructures as IslandDelta['placedStructures'],
+      bridgeTiles: data.bridgeTiles as IslandDelta['bridgeTiles'],
+      droppedSatchels: data.droppedSatchels as IslandDelta['droppedSatchels'],
+      discoveredB64: data.discoveredB64 as IslandDelta['discoveredB64'],
+      discoveredArr: data.discoveredArr as IslandDelta['discoveredArr']
     };
     applyIslandDelta(state, state.world, delta);
 
     let maxEntityNum = 0;
-    const scanIds = (items) => {
+    const scanIds = (items: unknown): void => {
       if (!Array.isArray(items)) return;
       for (const item of items) {
-        if (!item || typeof item.id !== 'string') continue;
-        const m = item.id.match(/-(\d+)$/);
+        if (!item || typeof item !== 'object') continue;
+        const id = (item as { id?: unknown }).id;
+        if (typeof id !== 'string') continue;
+        const m = id.match(/-(\d+)$/);
         if (m) maxEntityNum = Math.max(maxEntityNum, Number(m[1]));
       }
     };
@@ -750,8 +806,9 @@ export function deserializeState(rawJson) {
 
     const minPos = OW_TILE;
     const maxPos = (state.world.size - 1) * OW_TILE;
-    const px = Number(data.player?.x);
-    const py = Number(data.player?.y);
+    const playerData = data.player && typeof data.player === 'object' ? (data.player as Record<string, unknown>) : null;
+    const px = Number(playerData?.x);
+    const py = Number(playerData?.y);
     if (
       Number.isFinite(px) &&
       Number.isFinite(py) &&
@@ -763,8 +820,8 @@ export function deserializeState(rawJson) {
     ) {
       state.player.x = px;
       state.player.y = py;
-      state.player.lastTx = Number.isFinite(Number(data.player?.lastTx)) ? Number(data.player.lastTx) : Math.floor(px / OW_TILE);
-      state.player.lastTy = Number.isFinite(Number(data.player?.lastTy)) ? Number(data.player.lastTy) : Math.floor(py / OW_TILE);
+      state.player.lastTx = Number.isFinite(Number(playerData?.lastTx)) ? Number(playerData?.lastTx) : Math.floor(px / OW_TILE);
+      state.player.lastTy = Number.isFinite(Number(playerData?.lastTy)) ? Number(playerData?.lastTy) : Math.floor(py / OW_TILE);
     } else {
       state.player.x = (state.world.spawn.tx + 0.5) * OW_TILE;
       state.player.y = (state.world.spawn.ty + 1.2) * OW_TILE;
@@ -785,8 +842,8 @@ export function deserializeState(rawJson) {
       };
     }
 
-    if (data.stats) {
-      state.stats = { ...state.stats, ...data.stats };
+    if (data.stats && typeof data.stats === 'object') {
+      state.stats = { ...state.stats, ...(data.stats as Partial<GameState['stats']>) };
     }
     state.interactable = findNearestInteractable(state);
     return state;
