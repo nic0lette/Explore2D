@@ -15,6 +15,7 @@ import { tileIndex, inBounds } from '../core/worldGen.ts';
 import { getPlacementTile } from '../core/overworldSim.ts';
 import { ISLAND_DEFS } from '../core/islands.ts';
 import { BIOME_DEFS } from '../data/biomes.ts';
+import { t as translate, tKey } from '../i18n/core.ts';
 import type {
   BiomeId,
   ChimeShrine,
@@ -510,16 +511,17 @@ export function createOverworldRenderer(): OverworldRenderer {
     ctx.arc(x, y + 3, 4.5 * pulse, 0, Math.PI * 2);
     ctx.fill();
 
+    ctx.font = '800 9px "Nunito", system-ui, sans-serif';
+    const tierShort = translate('canvas.tierShort', { tier: ent.tier });
+    const label = stars > 0 ? `${'★'.repeat(stars)} ${tierShort}` : tierShort;
+    const badgeW = Math.max(28, Math.ceil(ctx.measureText(label).width) + 12);
     ctx.fillStyle = 'rgba(22, 26, 22, 0.8)';
     ctx.beginPath();
-    const badgeW = stars > 0 ? 40 : 28;
     ctx.roundRect(x - badgeW / 2, y - 32, badgeW, 13, 6);
     ctx.fill();
     ctx.fillStyle = cleared ? '#ffe07a' : info.accent;
-    ctx.font = '800 9px "Nunito", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const label = stars > 0 ? `${'★'.repeat(stars)} T${ent.tier}` : `T${ent.tier}`;
     ctx.fillText(label, x, y - 25.5);
   }
 
@@ -591,10 +593,13 @@ export function createOverworldRenderer(): OverworldRenderer {
       ctx.stroke();
     }
 
-    const targetName = ISLAND_DEFS[portal.targetIslandId]?.shortName || 'Portal';
-    const badgeText = active ? `→ ${targetName}` : 'Repair';
+    const targetDef = ISLAND_DEFS[portal.targetIslandId];
+    const targetName = targetDef ? tKey(targetDef.shortNameKey) : translate('portal.fallback');
+    const badgeText = active
+      ? translate('canvas.portalTarget', { island: targetName })
+      : translate('canvas.portalRepair');
     ctx.font = '800 9px "Nunito", system-ui, sans-serif';
-    const badgeW = Math.max(42, ctx.measureText(badgeText).width + 14);
+    const badgeW = Math.max(42, Math.ceil(ctx.measureText(badgeText).width) + 14);
     ctx.fillStyle = 'rgba(18, 24, 22, 0.86)';
     ctx.beginPath();
     ctx.roundRect(x - badgeW / 2, y - 36, badgeW, 14, 7);

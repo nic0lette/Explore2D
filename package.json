@@ -18,8 +18,9 @@
     "sim:cave-fun": "node sim/sim-cave-fun.mjs",
     "sim:overworld-fun": "node sim/sim-overworld-fun.mjs",
     "sim:tune": "node sim/tune-physics.mjs",
+    "sim:i18n": "node sim/verify-i18n.mjs",
     "sim:pwa": "node sim/verify-pwa.mjs",
-    "sim:all": "npm run check && npm run build && npm test && npm run sim:seeds && npm run sim:play && npm run sim:cave-fun && npm run sim:overworld-fun && npm run sim:pwa"
+    "sim:all": "npm run check && npm run build && npm test && npm run sim:seeds && npm run sim:play && npm run sim:cave-fun && npm run sim:overworld-fun && npm run sim:i18n && npm run sim:pwa"
   },
   "devDependencies": {
     "@sveltejs/ts-content-mapper": "^0.2.2",

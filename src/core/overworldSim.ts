@@ -10,13 +10,10 @@ import {
   SURVIVAL,
   STRUCTURE,
   RESOURCE,
-  RESOURCE_META,
-  TIER_INFO,
   HEARTH_TIERS,
   WEATHER_TYPES
 } from './constants.ts';
 import { getNextHearthUpgrade, canAfford } from './recipes.ts';
-import { ISLAND_DEFS } from './islands.ts';
 import { tileIndex, inBounds, isPassableOverworld } from './worldGen.ts';
 import { BIOME_DEFS } from '../data/biomes.ts';
 import { hashSeed, mulberry32 } from './prng.ts';
@@ -226,7 +223,7 @@ export function findNearestInteractable(state: GameState): Interactable | null {
     const d = Math.hypot(px - sx, py - sy);
     if (d < bestDist + 8) {
       bestDist = d;
-      best = { kind: 'satchel', label: 'Collect Satchel', target: s, x: sx, y: sy, dist: d };
+      best = { kind: 'satchel', target: s, x: sx, y: sy, dist: d };
     }
   }
   if (best) return best;
@@ -242,7 +239,6 @@ export function findNearestInteractable(state: GameState): Interactable | null {
       const cleared = state.clearedDungeons.has(e.id);
       bestEnt = {
         kind: 'entrance',
-        label: cleared ? `Master T${e.tier}` : `Enter ${TIER_INFO[e.tier].name}`,
         target: e,
         x: ex,
         y: ey,
@@ -269,8 +265,7 @@ export function findNearestInteractable(state: GameState): Interactable | null {
       const d = Math.hypot(px - nx, py - ny);
       if (d < bestNodeDist) {
         bestNodeDist = d;
-        const name = RESOURCE_META[node.type]?.label || node.type;
-        bestNode = { kind: 'node', label: `Gather ${name}`, target: node, x: nx, y: ny, dist: d };
+        bestNode = { kind: 'node', target: node, x: nx, y: ny, dist: d };
       }
     }
   }
@@ -286,11 +281,9 @@ export function findNearestInteractable(state: GameState): Interactable | null {
       const d = Math.hypot(px - px0, py - py0);
       if (d < bestPortalDist) {
         bestPortalDist = d;
-        const targetDef = ISLAND_DEFS[pt.targetIslandId];
         bestPortal = pt.repaired
           ? {
               kind: 'portal_travel',
-              label: `To ${targetDef?.shortName || 'Island'}`,
               target: pt,
               x: px0,
               y: py0,
@@ -298,7 +291,6 @@ export function findNearestInteractable(state: GameState): Interactable | null {
             }
           : {
               kind: 'portal_repair',
-              label: 'Repair Portal',
               target: pt,
               x: px0,
               y: py0,
@@ -318,24 +310,23 @@ export function findNearestInteractable(state: GameState): Interactable | null {
     if (d > maxR) continue;
     if (st.type === STRUCTURE.WAYSTONE && d < bestDist) {
       bestDist = d;
-      const net = (state.hearthLevel || 1) >= 3 && waystoneCount >= 2;
-      best = { kind: 'waystone', label: net ? 'Cycle Waystone' : 'Warp to Camp', target: st, x: sx, y: sy, dist: d };
+      best = { kind: 'waystone', target: st, x: sx, y: sy, dist: d };
     } else if (st.type === STRUCTURE.HEARTH && d < bestDist) {
       const nextH = getNextHearthUpgrade(state);
       if (nextH && nextH.affordable) {
         bestDist = d;
-        best = { kind: 'hearth_upgrade', label: `Upgrade Lv${nextH.level}`, target: st, x: sx, y: sy, dist: d };
+        best = { kind: 'hearth_upgrade', target: st, x: sx, y: sy, dist: d };
       } else if ((state.hearthLevel || 1) >= 3 && waystoneCount > 0) {
         bestDist = d;
-        best = { kind: 'hearth_warp', label: 'Warp Out', target: st, x: sx, y: sy, dist: d };
+        best = { kind: 'hearth_warp', target: st, x: sx, y: sy, dist: d };
       } else if ((state.inventory[RESOURCE.BERRY] || 0) >= 2 && (state.warmth < 95 || state.energy < 95)) {
         bestDist = d;
-        best = { kind: 'roast', label: 'Roast Berries', target: st, x: sx, y: sy, dist: d };
+        best = { kind: 'roast', target: st, x: sx, y: sy, dist: d };
       }
     } else if (st.type === STRUCTURE.CAMPFIRE && d < bestDist) {
       if ((state.inventory[RESOURCE.BERRY] || 0) >= 2 && (state.warmth < 95 || state.energy < 95)) {
         bestDist = d;
-        best = { kind: 'roast', label: 'Roast Berries', target: st, x: sx, y: sy, dist: d };
+        best = { kind: 'roast', target: st, x: sx, y: sy, dist: d };
       }
     }
   }

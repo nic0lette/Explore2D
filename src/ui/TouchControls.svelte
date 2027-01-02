@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { GameController } from '../app/gameController.ts';
+  import { i18n } from '../i18n/store.svelte.ts';
 
   interface Props {
     controller: GameController;
@@ -58,11 +59,11 @@
       id="btn-eat"
       class={['touch-mini', { hidden: !ui.hud.eatVisible }]}
       type="button"
-      aria-label="Eat Berry"
+      aria-label={i18n.t('hud.eatBerryAria')}
       bind:this={btnEatEl}
     >
       <span class="mini-dot berry"></span>
-      <span id="eat-count">{ui.hud.berryCount}</span>
+      <span id="eat-count">{i18n.formatNumber(ui.hud.berryCount)}</span>
     </button>
     <button
       id="btn-action"
@@ -77,7 +78,7 @@
       class={['touch-btn primary', { 'in-cave': ui.hud.inCave, cooling: ui.hud.cooling }]}
       style:--cd-pct="{ui.hud.cdPct}%"
       type="button"
-      aria-label="Drift Dash or Lantern Pulse"
+      aria-label={i18n.t('hud.pulseAria')}
       bind:this={btnPulse}
     >
       <span id="pulse-label">{ui.hud.pulseLabel}</span>
@@ -276,6 +277,7 @@
   .touch-btn.secondary {
     background: rgba(246, 239, 224, 0.9);
     min-width: 74px;
+    max-width: 150px;
     height: 74px;
   }
 
@@ -288,7 +290,9 @@
     overflow: hidden;
     width: 72px;
     height: 72px;
+    padding: 0 8px;
     font-size: 13px;
+    line-height: 1.1;
   }
 
   #btn-pulse::before {

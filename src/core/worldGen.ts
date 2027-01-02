@@ -387,7 +387,8 @@ export function generateOverworld(seedInput: string = 'hearth-1', opts: { size?:
     entrances.push({
       id: `t1-${i + 1}`,
       tier: 1,
-      name: `${TIER_INFO[1].name} ${['East', 'North', 'West'][i]}`,
+      nameKey: TIER_INFO[1].nameKey,
+      nameParams: { dirKey: ['cave.dir.east', 'cave.dir.north', 'cave.dir.west'][i] },
       tx: spot.tx,
       ty: spot.ty,
       biome: BIOME.MEADOW
@@ -400,7 +401,8 @@ export function generateOverworld(seedInput: string = 'hearth-1', opts: { size?:
     entrances.push({
       id: `t2-${i + 1}`,
       tier: 2,
-      name: `${TIER_INFO[2].name} ${['I', 'II', 'III'][i]}`,
+      nameKey: TIER_INFO[2].nameKey,
+      nameParams: { numeral: ['I', 'II', 'III'][i] },
       tx: spot.tx,
       ty: spot.ty,
       biome: BIOME.GROVE
@@ -413,7 +415,8 @@ export function generateOverworld(seedInput: string = 'hearth-1', opts: { size?:
     entrances.push({
       id: `t3-${i + 1}`,
       tier: 3,
-      name: `${TIER_INFO[3].name} ${['I', 'II'][i]}`,
+      nameKey: TIER_INFO[3].nameKey,
+      nameParams: { numeral: ['I', 'II'][i] },
       tx: spot.tx,
       ty: spot.ty,
       biome: BIOME.HIGHLANDS
@@ -435,7 +438,8 @@ export function generateOverworld(seedInput: string = 'hearth-1', opts: { size?:
     entrances.push({
       id: `t4-${i + 1}`,
       tier: 4,
-      name: `${TIER_INFO[4].name}${t4Count > 1 ? ' ' + ['I', 'II'][i] : ''}`,
+      nameKey: TIER_INFO[4].nameKey,
+      nameParams: t4Count > 1 ? { numeral: ['I', 'II'][i] } : undefined,
       tx,
       ty,
       biome: BIOME.DRIFT_ISLES
@@ -739,7 +743,7 @@ export function generateOverworld(seedInput: string = 'hearth-1', opts: { size?:
     seedNum,
     size,
     islandId: 'hearth_isle',
-    islandName: 'Hearth Isle',
+    islandNameKey: 'island.hearth_isle.name',
     climate: 'temperate',
     portals: [],
     tiles,

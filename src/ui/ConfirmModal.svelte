@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fade, fly } from 'svelte/transition';
   import type { GameController } from '../app/gameController.ts';
+  import { i18n } from '../i18n/store.svelte.ts';
 
   interface Props {
     controller: GameController;
@@ -21,7 +22,7 @@
     class="modal-backdrop"
     role="dialog"
     aria-modal="true"
-    aria-label="Confirm New World"
+    aria-label={i18n.t('confirm.aria')}
     tabindex="-1"
     onclick={handleBackdropClick}
     transition:fade={{ duration: 140 }}
@@ -33,10 +34,10 @@
       <p id="confirm-body" class="map-stats">{dialog.body}</p>
       <div class="settings-actions">
         <button id="btn-confirm-ok" class="btn-primary" type="button" onclick={() => controller.confirmModalOk()}>
-          Start New World
+          {i18n.t('confirm.startNewWorld')}
         </button>
         <button id="btn-confirm-cancel" class="btn-secondary" type="button" onclick={() => controller.closeAllModals()}>
-          Cancel
+          {i18n.t('common.cancel')}
         </button>
       </div>
     </div>

@@ -13,8 +13,10 @@ import type {
   SceneKind,
   TouchConfig
 } from '../core/types.ts';
+import { t } from '../i18n/core.ts';
 import { DEFAULT_TOUCH_CONFIG } from '../input/inputManager.ts';
 import type { SavedMeta } from './persistence.ts';
+import type { VictoryData } from './feedback.ts';
 
 export type ModalId = 'craft' | 'map' | 'settings' | 'victory' | 'confirm';
 
@@ -85,25 +87,25 @@ export function createUiStore(initialSeed: string, initialSavedMeta: SavedMeta |
   let toastMessage = $state('');
   let toastVisible = $state(false);
   let touchConfig = $state<TouchConfig>({ ...DEFAULT_TOUCH_CONFIG, ...initialTouchConfig });
-  let victoryStats = $state('');
+  let victoryData = $state<VictoryData | null>(null);
 
   let hud = $state<HudState>({
     inCave: false,
-    phaseStr: 'Day 1 · Day',
-    biomeLabel: 'Hearth · Sun Meadow',
+    phaseStr: t('hud.dayPhase', { day: 1, phase: t('phase.day') }),
+    biomeLabel: t('hud.islandBiome', { island: t('island.hearth_isle.short'), biome: t('biome.meadow') }),
     warmthPct: 100,
     energyPct: 100,
     statusText: '',
     statusVisible: false,
-    dungeonTitle: 'Meadow Burrow',
-    dungeonHint: 'Find the relic',
-    pulseLabel: 'Dash',
+    dungeonTitle: t('tier.1.name'),
+    dungeonHint: t('hud.caveHint.default'),
+    pulseLabel: t('hud.dash'),
     cdPct: 0,
     cooling: false,
     placementVisible: false,
-    placementText: 'Move to choose a spot',
+    placementText: t('hud.placeDefault'),
     actionVisible: false,
-    actionLabel: 'Act',
+    actionLabel: t('action.act'),
     eatVisible: false,
     berryCount: 0,
     craftDot: false,
@@ -138,7 +140,7 @@ export function createUiStore(initialSeed: string, initialSavedMeta: SavedMeta |
   });
 
   let mapData = $state<MapData>({
-    title: 'World Map',
+    title: t('map.titleFallback'),
     currentIslandId: 'hearth_isle',
     unlockedIslands: ['hearth_isle'],
     statsText: ''
@@ -195,8 +197,8 @@ export function createUiStore(initialSeed: string, initialSavedMeta: SavedMeta |
     get touchConfig() { return touchConfig; },
     set touchConfig(v: TouchConfig) { touchConfig = v; },
 
-    get victoryStats() { return victoryStats; },
-    set victoryStats(v: string) { victoryStats = v; },
+    get victoryData() { return victoryData; },
+    set victoryData(v: VictoryData | null) { victoryData = v; },
 
     get hud() { return hud; },
     set hud(v: HudState) { hud = v; },

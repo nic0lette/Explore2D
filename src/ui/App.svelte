@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { createGameController } from '../app/gameController.ts';
+  import { i18n } from '../i18n/store.svelte.ts';
   import TouchControls from './TouchControls.svelte';
   import Hud from './Hud.svelte';
   import TitleOverlay from './TitleOverlay.svelte';
@@ -54,7 +55,7 @@
   });
 </script>
 
-<canvas id="game-canvas" aria-label="Game world" bind:this={canvasEl}></canvas>
+<canvas id="game-canvas" aria-label={i18n.t('app.canvasAria')} bind:this={canvasEl}></canvas>
 
 <TouchControls
   {controller}

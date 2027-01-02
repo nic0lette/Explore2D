@@ -45,36 +45,36 @@ export const ISLAND_ORDER: IslandId[] = ['hearth_isle', 'amber_atoll', 'rime_cra
 export const ISLAND_DEFS: Record<IslandId, IslandDef> = {
   hearth_isle: {
     id: 'hearth_isle',
-    name: 'Hearth Isle',
-    shortName: 'Hearth',
+    nameKey: 'island.hearth_isle.name',
+    shortNameKey: 'island.hearth_isle.short',
     climate: 'temperate',
-    climateLabel: 'Temperate',
+    climateKey: 'climate.temperate',
     size: 96,
     accent: '#86ba6d',
-    tagline: 'Cozy meadow hub & Starter Hearth.',
-    unlockHint: 'Starting Island'
+    taglineKey: 'island.hearth_isle.tagline',
+    unlockHintKey: 'island.hearth_isle.unlockHint'
   },
   amber_atoll: {
     id: 'amber_atoll',
-    name: 'Amber Atoll',
-    shortName: 'Amber Atoll',
+    nameKey: 'island.amber_atoll.name',
+    shortNameKey: 'island.amber_atoll.short',
     climate: 'hot',
-    climateLabel: 'Hot & Arid',
+    climateKey: 'climate.hot',
     size: 144,
     accent: '#f0a83f',
-    tagline: 'Crescent dunes, red mesas & shaded palm oases.',
-    unlockHint: 'Repair portal on Hearth Isle'
+    taglineKey: 'island.amber_atoll.tagline',
+    unlockHintKey: 'island.amber_atoll.unlockHint'
   },
   rime_crag: {
     id: 'rime_crag',
-    name: 'Rime Crag',
-    shortName: 'Rime Crag',
+    nameKey: 'island.rime_crag.name',
+    shortNameKey: 'island.rime_crag.short',
     climate: 'cold',
-    climateLabel: 'Cold & Wet',
+    climateKey: 'climate.cold',
     size: 160,
     accent: '#86c8ff',
-    tagline: 'Twin glacial peaks, misty fen & steaming hot springs.',
-    unlockHint: 'Repair portal on Amber Atoll'
+    taglineKey: 'island.rime_crag.tagline',
+    unlockHintKey: 'island.rime_crag.unlockHint'
   }
 };
 
@@ -124,7 +124,7 @@ function placeHearthIslePortal(world: WorldState): WorldState {
   world.nodeAt = finalizeNodeMap(world.nodes, size);
 
   world.islandId = 'hearth_isle';
-  world.islandName = ISLAND_DEFS.hearth_isle.name;
+  world.islandNameKey = ISLAND_DEFS.hearth_isle.nameKey;
   world.climate = ISLAND_DEFS.hearth_isle.climate;
   world.portals = [
     {
@@ -134,7 +134,7 @@ function placeHearthIslePortal(world: WorldState): WorldState {
       targetIslandId: 'amber_atoll',
       repaired: false,
       isArrival: false,
-      label: 'Amber Atoll Portal',
+      labelKey: 'portal.amber_atoll',
       cost: {
         [RESOURCE.WOOD]: 6,
         [RESOURCE.STONE]: 4,
@@ -245,7 +245,7 @@ function generateAmberAtoll(worldSeed: string, opts: { size?: number } = {}): Wo
       targetIslandId: 'hearth_isle',
       repaired: true,
       isArrival: true,
-      label: 'Hearth Isle Portal',
+      labelKey: 'portal.hearth_isle',
       cost: null
     },
     {
@@ -255,7 +255,7 @@ function generateAmberAtoll(worldSeed: string, opts: { size?: number } = {}): Wo
       targetIslandId: 'rime_crag',
       repaired: false,
       isArrival: false,
-      label: 'Rime Crag Portal',
+      labelKey: 'portal.rime_crag',
       cost: {
         [RESOURCE.STONE]: 8,
         [RESOURCE.FIBER]: 6,
@@ -272,7 +272,7 @@ function generateAmberAtoll(worldSeed: string, opts: { size?: number } = {}): Wo
     {
       id: 'aa-t1-1',
       tier: 1,
-      name: 'Sunlit Burrow',
+      nameKey: 'cave.sunlit_burrow',
       tx: cave1Pt.x,
       ty: cave1Pt.y,
       biome: BIOME.DUNES
@@ -280,7 +280,7 @@ function generateAmberAtoll(worldSeed: string, opts: { size?: number } = {}): Wo
     {
       id: 'aa-t2-1',
       tier: 2,
-      name: 'Amber Grotto',
+      nameKey: 'cave.amber_grotto',
       tx: cave2Pt.x,
       ty: cave2Pt.y,
       biome: BIOME.CANYON
@@ -378,7 +378,7 @@ function generateAmberAtoll(worldSeed: string, opts: { size?: number } = {}): Wo
     seedNum,
     size,
     islandId: def.id,
-    islandName: def.name,
+    islandNameKey: def.nameKey,
     climate: def.climate,
     portals,
     tiles,
@@ -503,7 +503,7 @@ function generateRimeCrag(worldSeed: string, opts: { size?: number } = {}): Worl
       targetIslandId: 'amber_atoll',
       repaired: true,
       isArrival: true,
-      label: 'Amber Atoll Portal',
+      labelKey: 'portal.amber_atoll',
       cost: null
     },
     {
@@ -513,7 +513,7 @@ function generateRimeCrag(worldSeed: string, opts: { size?: number } = {}): Worl
       targetIslandId: 'hearth_isle',
       repaired: false,
       isArrival: false,
-      label: 'Hearth Isle Portal',
+      labelKey: 'portal.hearth_isle',
       cost: {
         [RESOURCE.WOOD]: 8,
         [RESOURCE.MOSS]: 6,
@@ -530,7 +530,7 @@ function generateRimeCrag(worldSeed: string, opts: { size?: number } = {}): Worl
     {
       id: 'rc-t2-1',
       tier: 2,
-      name: 'Frost Grotto',
+      nameKey: 'cave.frost_grotto',
       tx: cave1Pt.x,
       ty: cave1Pt.y,
       biome: BIOME.TAIGA
@@ -538,7 +538,7 @@ function generateRimeCrag(worldSeed: string, opts: { size?: number } = {}): Worl
     {
       id: 'rc-t3-1',
       tier: 3,
-      name: 'Rime Spire',
+      nameKey: 'cave.rime_spire',
       tx: ridgeCenter.x,
       ty: ridgeCenter.y,
       biome: BIOME.HIGHLANDS
@@ -642,7 +642,7 @@ function generateRimeCrag(worldSeed: string, opts: { size?: number } = {}): Worl
     seedNum,
     size,
     islandId: def.id,
-    islandName: def.name,
+    islandNameKey: def.nameKey,
     climate: def.climate,
     portals,
     tiles,

@@ -69,17 +69,17 @@ export type Inventory = Record<ResourceId, number>;
 export type GearState = Record<GearId, boolean>;
 
 export interface ResourceMeta {
-  label: string;
+  labelKey: string;
   color: string;
-  short: string;
+  shortKey: string;
 }
 
 export interface Recipe {
   id: string;
   kind: 'structure' | 'consumable' | 'gear';
   structureType?: StructureType;
-  name: string;
-  desc: string;
+  nameKey: string;
+  descKey: string;
   cost: ResourceCost;
   requiresNearFire?: boolean;
   repeatable: boolean;
@@ -88,12 +88,12 @@ export interface Recipe {
 
 export interface HearthTierDef {
   level: number;
-  name: string;
+  nameKey: string;
   aura: number;
   regenMult: number;
   cost: ResourceCost | null;
   sunstoneAltCost?: ResourceCost;
-  desc: string;
+  descKey: string;
 }
 
 export interface NextHearthUpgrade extends HearthTierDef {
@@ -102,24 +102,24 @@ export interface NextHearthUpgrade extends HearthTierDef {
 }
 
 export interface TierInfo {
-  name: string;
+  nameKey: string;
   reward: ResourceId;
   rewardCount: number;
   requiredGear: readonly GearId[];
-  recommendedLabel: string;
+  recommendedKey: string;
   accent: string;
 }
 
 export interface IslandDef {
   id: IslandId;
-  name: string;
-  shortName: string;
+  nameKey: string;
+  shortNameKey: string;
   climate: ClimateType;
-  climateLabel: string;
+  climateKey: string;
   size: number;
   accent: string;
-  tagline: string;
-  unlockHint: string;
+  taglineKey: string;
+  unlockHintKey: string;
 }
 
 export interface WorldNode {
@@ -145,7 +145,8 @@ export interface Structure {
 export interface DungeonEntrance {
   id: string;
   tier: TierNumber;
-  name: string;
+  nameKey: string;
+  nameParams?: { dirKey?: string; numeral?: string };
   tx: number;
   ty: number;
   biome: BiomeId;
@@ -200,7 +201,7 @@ export interface Portal {
   targetIslandId: IslandId;
   repaired: boolean;
   isArrival: boolean;
-  label: string;
+  labelKey: string;
   cost: ResourceCost | null;
 }
 
@@ -215,7 +216,7 @@ export interface WorldState {
   seedNum: number;
   size: number;
   islandId: IslandId;
-  islandName: string;
+  islandNameKey: string;
   climate: ClimateType;
   portals: Portal[];
   tiles: Uint8Array;
@@ -428,7 +429,7 @@ export interface DriftCave {
   worldSeed: string;
   entranceId: string;
   tier: TierNumber;
-  name: string;
+  nameKey: string;
   reward: ResourceId;
   rewardCount: number;
   width: number;
@@ -506,15 +507,15 @@ export interface PlayerState {
 }
 
 export type Interactable =
-  | { kind: 'satchel'; label: string; target: DroppedSatchel; x: number; y: number; dist: number }
-  | { kind: 'entrance'; label: string; target: DungeonEntrance; x: number; y: number; dist: number; cleared: boolean }
-  | { kind: 'node'; label: string; target: WorldNode; x: number; y: number; dist: number }
-  | { kind: 'portal_travel'; label: string; target: Portal; x: number; y: number; dist: number }
-  | { kind: 'portal_repair'; label: string; target: Portal; x: number; y: number; dist: number; affordable: boolean }
-  | { kind: 'waystone'; label: string; target: Structure; x: number; y: number; dist: number }
-  | { kind: 'hearth_warp'; label: string; target: Structure; x: number; y: number; dist: number }
-  | { kind: 'hearth_upgrade'; label: string; target: Structure; x: number; y: number; dist: number }
-  | { kind: 'roast'; label: string; target: Structure; x: number; y: number; dist: number };
+  | { kind: 'satchel'; target: DroppedSatchel; x: number; y: number; dist: number }
+  | { kind: 'entrance'; target: DungeonEntrance; x: number; y: number; dist: number; cleared: boolean }
+  | { kind: 'node'; target: WorldNode; x: number; y: number; dist: number }
+  | { kind: 'portal_travel'; target: Portal; x: number; y: number; dist: number }
+  | { kind: 'portal_repair'; target: Portal; x: number; y: number; dist: number; affordable: boolean }
+  | { kind: 'waystone'; target: Structure; x: number; y: number; dist: number }
+  | { kind: 'hearth_warp'; target: Structure; x: number; y: number; dist: number }
+  | { kind: 'hearth_upgrade'; target: Structure; x: number; y: number; dist: number }
+  | { kind: 'roast'; target: Structure; x: number; y: number; dist: number };
 
 export interface StarfallShard {
   id: string;
@@ -704,7 +705,7 @@ export interface ActionResult {
   structureType?: StructureType;
   gearId?: string;
   level?: number;
-  name?: string;
+  nameKey?: string;
   tx?: number;
   ty?: number;
   structure?: Structure;
@@ -723,7 +724,7 @@ export type GameEvent =
   | { type: 'shrine_stone'; shrineId: string; stoneIndex: number; x: number; y: number }
   | { type: 'shrine_complete'; shrineId: string; reward: ResourceCost; x: number; y: number }
   | { type: 'starfall_pickup'; resource: ResourceId; amount: number; x: number; y: number }
-  | { type: 'hearth_upgrade'; level: number; name: string; x: number; y: number }
+  | { type: 'hearth_upgrade'; level: number; nameKey: string; x: number; y: number }
   | { type: 'weather_change'; weather: WeatherType }
   | { type: 'phase_change'; phase: DayPhase }
   | { type: 'new_day'; day: number }
@@ -755,7 +756,7 @@ export type GameEvent =
       x: number;
       y: number;
     }
-  | { type: 'gear_crafted'; gearId: string; name: string; x: number; y: number }
+  | { type: 'gear_crafted'; gearId: string; nameKey: string; x: number; y: number }
   | { type: 'structure_placed'; structureType: StructureType; tx: number; ty: number; structure?: Structure }
   | { type: 'placement_start'; structureType: StructureType }
   | { type: 'rescue'; reason: string; x: number; y: number; dropped: ResourceCost }
@@ -763,11 +764,11 @@ export type GameEvent =
   | { type: 'warp_home'; x: number; y: number; target?: string }
   | { type: 'enter_dungeon'; entrance: DungeonEntrance; dungeon: DriftCave; style: 'drift'; isMasteryRun: boolean }
   | { type: 'exit_dungeon'; entrance: DungeonEntrance | null }
-  | { type: 'consume'; recipeId: string; name: string; x: number; y: number }
+  | { type: 'consume'; recipeId: string; nameKey: string; x: number; y: number }
   | { type: 'eat'; item: ResourceId; x: number; y: number }
-  | { type: 'portal_repaired'; portal: Portal; targetIslandId: IslandId; targetName: string; x: number; y: number }
+  | { type: 'portal_repaired'; portal: Portal; targetIslandId: IslandId; x: number; y: number }
   | { type: 'portal_need_resources'; portal: Portal; missing: ResourceCost }
-  | { type: 'island_travel'; fromIslandId: IslandId; islandId: IslandId; islandName: string; climate: ClimateType; climateLabel: string };
+  | { type: 'island_travel'; fromIslandId: IslandId; islandId: IslandId; climate: ClimateType };
 
 export interface CaveRenderInsets {
   top?: number;

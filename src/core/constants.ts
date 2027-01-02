@@ -3,7 +3,6 @@
  */
 
 import type {
-  BiomeId,
   HearthTierDef,
   ResourceId,
   ResourceMeta,
@@ -34,24 +33,6 @@ export const BIOME = {
   HOT_SPRING: 14
 } as const;
 
-export const BIOME_NAMES: Record<BiomeId, string> = {
-  [BIOME.WATER]: 'Brook',
-  [BIOME.CHASM]: 'Mist Chasm',
-  [BIOME.MEADOW]: 'Sun Meadow',
-  [BIOME.GROVE]: 'Moss Grove',
-  [BIOME.HIGHLANDS]: 'Echo Highlands',
-  [BIOME.DRIFT_ISLES]: 'Drift Isles',
-  [BIOME.CLIFF_LEDGE]: 'Climb Ledge',
-  [BIOME.WIND_CHASM]: 'Wind Draft',
-  [BIOME.DUNES]: 'Amber Dunes',
-  [BIOME.CANYON]: 'Sunbaked Mesa',
-  [BIOME.OASIS]: 'Palm Oasis',
-  [BIOME.TUNDRA]: 'Frost Steppe',
-  [BIOME.TAIGA]: 'Snowy Taiga',
-  [BIOME.MIST_BOG]: 'Misty Fen',
-  [BIOME.HOT_SPRING]: 'Hot Spring'
-};
-
 export const RESOURCE = {
   WOOD: 'wood',
   STONE: 'stone',
@@ -66,16 +47,16 @@ export const RESOURCE = {
 } as const;
 
 export const RESOURCE_META: Record<ResourceId, ResourceMeta> = {
-  wood: { label: 'Wood', color: '#a8703f', short: 'Wd' },
-  stone: { label: 'Stone', color: '#8e98a3', short: 'St' },
-  berry: { label: 'Berry', color: '#e05a6d', short: 'Br' },
-  fiber: { label: 'Fiber', color: '#88b86d', short: 'Fb' },
-  moss: { label: 'Glow Moss', color: '#58c9b9', short: 'Ms' },
-  crystal: { label: 'Quartz', color: '#9cd6f5', short: 'Qz' },
-  amber_shard: { label: 'Amber Shard', color: '#f3a83b', short: 'Am' },
-  echo_crystal: { label: 'Echo Crystal', color: '#45d4c5', short: 'Ec' },
-  gale_feather: { label: 'Gale Feather', color: '#9ad8ff', short: 'Gf' },
-  sunstone: { label: 'Sunstone', color: '#ffcf56', short: 'Sn' }
+  wood: { labelKey: 'resource.wood.label', color: '#a8703f', shortKey: 'resource.wood.short' },
+  stone: { labelKey: 'resource.stone.label', color: '#8e98a3', shortKey: 'resource.stone.short' },
+  berry: { labelKey: 'resource.berry.label', color: '#e05a6d', shortKey: 'resource.berry.short' },
+  fiber: { labelKey: 'resource.fiber.label', color: '#88b86d', shortKey: 'resource.fiber.short' },
+  moss: { labelKey: 'resource.moss.label', color: '#58c9b9', shortKey: 'resource.moss.short' },
+  crystal: { labelKey: 'resource.crystal.label', color: '#9cd6f5', shortKey: 'resource.crystal.short' },
+  amber_shard: { labelKey: 'resource.amber_shard.label', color: '#f3a83b', shortKey: 'resource.amber_shard.short' },
+  echo_crystal: { labelKey: 'resource.echo_crystal.label', color: '#45d4c5', shortKey: 'resource.echo_crystal.short' },
+  gale_feather: { labelKey: 'resource.gale_feather.label', color: '#9ad8ff', shortKey: 'resource.gale_feather.short' },
+  sunstone: { labelKey: 'resource.sunstone.label', color: '#ffcf56', shortKey: 'resource.sunstone.short' }
 };
 
 export const STRUCTURE = {
@@ -145,36 +126,36 @@ export const DRIFT_TUNING = {
 export const HEARTH_TIERS: Record<number, HearthTierDef> = {
   1: {
     level: 1,
-    name: 'Starter Hearth',
+    nameKey: 'hearth.1.name',
     aura: 4.5,
     regenMult: 1.0,
     cost: null,
-    desc: 'Warm resting circle for basic berry roasting.'
+    descKey: 'hearth.1.desc'
   },
   2: {
     level: 2,
-    name: 'Kindled Hearth',
+    nameKey: 'hearth.2.name',
     aura: 6.5,
     regenMult: 1.3,
     cost: { [RESOURCE.WOOD]: 8, [RESOURCE.STONE]: 6, [RESOURCE.AMBER_SHARD]: 1 },
-    desc: 'Wider 6.5-tile aura & 60s Hearth Blessing (-25% cold/energy drain).'
+    descKey: 'hearth.2.desc'
   },
   3: {
     level: 3,
-    name: 'Quartz Spire',
+    nameKey: 'hearth.3.name',
     aura: 8.5,
     regenMult: 1.5,
     cost: { [RESOURCE.WOOD]: 10, [RESOURCE.STONE]: 8, [RESOURCE.CRYSTAL]: 3, [RESOURCE.ECHO_CRYSTAL]: 1 },
-    desc: '-15% Dash cooldown & unlocks Bidirectional Waystone Network.'
+    descKey: 'hearth.3.desc'
   },
   4: {
     level: 4,
-    name: 'Sunlit Sanctuary',
+    nameKey: 'hearth.4.name',
     aura: 11.0,
     regenMult: 1.8,
     cost: { [RESOURCE.STONE]: 12, [RESOURCE.CRYSTAL]: 5, [RESOURCE.GALE_FEATHER]: 2 },
     sunstoneAltCost: { [RESOURCE.CRYSTAL]: 3 },
-    desc: '11-tile aura, Forage bonus every 2nd gather & daytime energy regen.'
+    descKey: 'hearth.4.desc'
   }
 };
 
@@ -232,35 +213,35 @@ export const FIXED_DT = 1 / 60;
 
 export const TIER_INFO: Record<TierNumber, TierInfo> = {
   1: {
-    name: 'Meadow Burrow',
+    nameKey: 'tier.1.name',
     reward: RESOURCE.AMBER_SHARD,
     rewardCount: 2,
     requiredGear: [],
-    recommendedLabel: 'Starter Delve',
+    recommendedKey: 'tier.1.recommended',
     accent: '#f0a83f'
   },
   2: {
-    name: 'Dim Grotto',
+    nameKey: 'tier.2.name',
     reward: RESOURCE.ECHO_CRYSTAL,
     rewardCount: 2,
     requiredGear: ['lantern'],
-    recommendedLabel: 'Lantern Recommended',
+    recommendedKey: 'tier.2.recommended',
     accent: '#42d1c1'
   },
   3: {
-    name: 'Echo Spire',
+    nameKey: 'tier.3.name',
     reward: RESOURCE.GALE_FEATHER,
     rewardCount: 3,
     requiredGear: ['lantern', 'wall_gloves'],
-    recommendedLabel: 'Wall Gloves Recommended',
+    recommendedKey: 'tier.3.recommended',
     accent: '#86c8ff'
   },
   4: {
-    name: 'Sky Vault',
+    nameKey: 'tier.4.name',
     reward: RESOURCE.SUNSTONE,
     rewardCount: 1,
     requiredGear: ['lantern', 'wall_gloves', 'spring_boots', 'glider'],
-    recommendedLabel: 'Full Gear Expedition',
+    recommendedKey: 'tier.4.recommended',
     accent: '#ffcf56'
   }
 };

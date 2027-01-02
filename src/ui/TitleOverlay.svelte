@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fade } from 'svelte/transition';
   import type { GameController } from '../app/gameController.ts';
+  import { i18n } from '../i18n/store.svelte.ts';
 
   interface Props {
     controller: GameController;
@@ -12,27 +13,27 @@
 
 <section id="title-overlay" class="overlay" transition:fade={{ duration: 180 }}>
   <div class="title-card">
-    <h1>Explore2D</h1>
+    <h1>{i18n.t('app.title')}</h1>
     <p class="subtitle">
-      Peaceful wilderness survival meets drifting lantern caverns. Gather by day, build warm camps, craft gear for better air control, and explore a fresh procedural world.
+      {i18n.t('title.subtitle')}
     </p>
 
     <div class="title-actions">
       {#if ui.savedMeta}
         <button id="btn-continue" class="btn-primary" type="button" onclick={() => controller.continueJourney()}>
-          Continue · Day {ui.savedMeta.day} ({ui.savedMeta.seed})
+          {i18n.t('title.continue', { day: i18n.formatNumber(ui.savedMeta.day), seed: ui.savedMeta.seed })}
         </button>
       {/if}
       <button id="btn-play-cozy" class="btn-primary" type="button" onclick={() => controller.startGame('cozy')}>
-        Play Cozy Survival
+        {i18n.t('title.playCozy')}
       </button>
       <button id="btn-play-explorer" class="btn-secondary" type="button" onclick={() => controller.startGame('explorer')}>
-        Play Explorer Mode
+        {i18n.t('title.playExplorer')}
       </button>
     </div>
 
     <div class="seed-row">
-      <label for="seed-input">World Seed</label>
+      <label for="seed-input">{i18n.t('title.worldSeed')}</label>
       <div class="seed-controls">
         <input
           id="seed-input"
@@ -43,10 +44,10 @@
           value={ui.seedInput}
           oninput={(e) => controller.setSeedInput((e.currentTarget as HTMLInputElement).value)}
         />
-        <button id="btn-roll-seed" class="chip-btn" type="button" onclick={() => controller.rollSeed()}>New</button>
+        <button id="btn-roll-seed" class="chip-btn" type="button" onclick={() => controller.rollSeed()}>{i18n.t('common.new')}</button>
       </div>
     </div>
-    <p class="hint-line">Drag anywhere to move · stretch past the ring or quick-bounce to dash · pause near nodes to gather.</p>
+    <p class="hint-line">{i18n.t('title.hint')}</p>
   </div>
 </section>
 
@@ -98,6 +99,7 @@
 
   .seed-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 10px;

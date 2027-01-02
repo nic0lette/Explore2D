@@ -4,6 +4,7 @@
   import { RECIPES, canAfford } from '../core/recipes.ts';
   import type { GearId, ResourceId } from '../core/types.ts';
   import type { GameController } from '../app/gameController.ts';
+  import { i18n } from '../i18n/store.svelte.ts';
 
   interface Props {
     controller: GameController;
@@ -18,14 +19,25 @@
       const affordable = canAfford(data.inventory, r);
       const fireOk = !r.requiresNearFire || data.nearFire;
       const canClick = !owned && affordable && fireOk && (r.kind !== 'structure' || data.inOverworld);
+      const name = i18n.tKey(r.nameKey);
+      const baseDesc = i18n.tKey(r.descKey);
+      const desc = r.requiresNearFire && !data.nearFire
+        ? i18n.t('craft.needFireSuffix', { desc: baseDesc })
+        : baseDesc;
       const costs = (Object.entries(r.cost) as Array<[ResourceId, number]>).map(([res, amt]) => {
         const have = data.inventory[res] || 0;
+        const meta = RESOURCE_META[res];
         return {
-          label: `${have}/${amt} ${RESOURCE_META[res]?.label || res}`,
+          res,
+          label: i18n.t('craft.costPill', {
+            have: i18n.formatNumber(have),
+            need: i18n.formatNumber(amt),
+            resource: meta ? i18n.tKey(meta.labelKey) : res
+          }),
           short: have < amt && !owned
         };
       });
-      return { recipe: r, owned, canClick, costs };
+      return { recipe: r, name, desc, owned, canClick, costs };
     })
   );
 
@@ -33,8 +45,14 @@
     data.nextHearth
       ? (Object.entries(data.nextHearth.cost) as Array<[ResourceId, number]>).map(([res, amt]) => {
           const have = data.inventory[res] || 0;
+          const meta = RESOURCE_META[res];
           return {
-            label: `${have}/${amt} ${RESOURCE_META[res]?.label || res}`,
+            res,
+            label: i18n.t('craft.costPill', {
+              have: i18n.formatNumber(have),
+              need: i18n.formatNumber(amt),
+              resource: meta ? i18n.tKey(meta.labelKey) : res
+            }),
             short: have < amt
           };
         })
@@ -52,25 +70,25 @@
   class="modal-backdrop"
   role="dialog"
   aria-modal="true"
-  aria-label="Craft and Build"
+  aria-label={i18n.t('craft.aria')}
   tabindex="-1"
   onclick={handleBackdropClick}
   transition:fade={{ duration: 150 }}
 >
   <div class="sheet-panel" transition:fly={{ y: 28, duration: 180 }}>
     <div class="sheet-header">
-      <h2>Craft &amp; Build</h2>
-      <button id="btn-close-craft" class="icon-btn small" type="button" aria-label="Close" onclick={() => controller.closeAllModals()}>×</button>
+      <h2>{i18n.t('craft.title')}</h2>
+      <button id="btn-close-craft" class="icon-btn small" type="button" aria-label={i18n.t('common.close')} onclick={() => controller.closeAllModals()}>×</button>
     </div>
 
     <div id="craft-list" class="craft-list">
       {#if data.nextHearth}
         <div class="craft-item hearth-upgrade-card">
           <div class="craft-info">
-            <div class="craft-name">Hearth Lv {data.nextHearth.level}: {data.nextHearth.name}</div>
-            <div class="craft-desc">{data.hasHearthHere ? data.nextHearth.desc : `${data.nextHearth.desc} (Return to Hearth Isle)`}</div>
+            <div class="craft-name">{i18n.t('craft.hearthHeading', { level: data.nextHearth.level, name: i18n.tKey(data.nextHearth.nameKey) })}</div>
+            <div class="craft-desc">{data.hasHearthHere ? i18n.tKey(data.nextHearth.descKey) : i18n.t('craft.returnToHearthSuffix', { desc: i18n.tKey(data.nextHearth.descKey) })}</div>
             <div class="craft-costs">
-              {#each hearthCosts as pill (pill.label)}
+              {#each hearthCosts as pill (pill.res)}
                 <span class={['cost-pill', { short: pill.short }]}>
                   {pill.label}
                 </span>
@@ -83,7 +101,7 @@
             disabled={!data.hasHearthHere || !data.nextHearth.affordable || !data.inOverworld}
             onclick={() => controller.upgradeHearth()}
           >
-            {data.hasHearthHere ? 'Upgrade' : 'Hearth Isle'}
+            {data.hasHearthHere ? i18n.t('craft.btn.upgrade') : i18n.t('craft.hearthIsleBtn')}
           </button>
         </div>
       {/if}
@@ -91,10 +109,10 @@
       {#each recipeRows as row (row.recipe.id)}
         <div class={['craft-item', { owned: row.owned }]}>
           <div class="craft-info">
-            <div class="craft-name">{row.recipe.name}</div>
-            <div class="craft-desc">{row.recipe.requiresNearFire && !data.nearFire ? `${row.recipe.desc} (Stand near fire)` : row.recipe.desc}</div>
+            <div class="craft-name">{row.name}</div>
+            <div class="craft-desc">{row.desc}</div>
             <div class="craft-costs">
-              {#each row.costs as pill (pill.label)}
+              {#each row.costs as pill (pill.res)}
                 <span class={['cost-pill', { short: pill.short }]}>
                   {pill.label}
                 </span>
@@ -108,15 +126,15 @@
             onclick={() => controller.craft(row.recipe.id)}
           >
             {#if row.owned}
-              Owned
+              {i18n.t('craft.btn.owned')}
             {:else if row.recipe.kind === 'structure' && !data.inOverworld}
-              Surface
+              {i18n.t('craft.btn.surface')}
             {:else if row.recipe.kind === 'structure'}
-              Place
+              {i18n.t('craft.btn.place')}
             {:else if row.recipe.kind === 'consumable'}
-              Cook
+              {i18n.t('craft.btn.cook')}
             {:else}
-              Craft
+              {i18n.t('craft.btn.craft')}
             {/if}
           </button>
         </div>
@@ -176,6 +194,8 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+    min-width: 0;
+    flex: 1;
   }
 
   .craft-name {
@@ -222,6 +242,7 @@
     color: #1f241c;
     cursor: pointer;
     white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .craft-btn:disabled {

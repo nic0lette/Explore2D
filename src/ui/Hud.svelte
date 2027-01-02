@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { GameController } from '../app/gameController.ts';
+  import { i18n } from '../i18n/store.svelte.ts';
 
   interface Props {
     controller: GameController;
@@ -21,8 +22,8 @@
 <!-- Placement banner -->
 <div id="placement-bar" class={['placement-bar', { hidden: !ui.hud.placementVisible || ui.isTitle }]}>
   <span id="placement-text">{ui.hud.placementText}</span>
-  <button id="btn-place-confirm" class="chip-btn accent" type="button" onclick={() => controller.confirmPlace()}>Place</button>
-  <button id="btn-place-cancel" class="chip-btn" type="button" onclick={() => controller.cancelPlace()}>Cancel</button>
+  <button id="btn-place-confirm" class="chip-btn accent" type="button" onclick={() => controller.confirmPlace()}>{i18n.t('hud.placeConfirm')}</button>
+  <button id="btn-place-cancel" class="chip-btn" type="button" onclick={() => controller.cancelPlace()}>{i18n.t('common.cancel')}</button>
 </div>
 
 <!-- Gameplay HUD -->
@@ -35,17 +36,17 @@
       </div>
       {#if ui.mode === 'cozy'}
         <div id="vitals-wrap" class="vitals-wrap">
-          <div class="vital" role="meter" aria-label="Warmth" aria-valuemin={0} aria-valuemax={100} aria-valuenow={ui.hud.warmthPct}>
-            <span class="vital-icon warm">W</span>
+          <div class="vital" role="meter" aria-label={i18n.t('hud.warmth')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={ui.hud.warmthPct}>
+            <span class="vital-icon warm">{i18n.t('hud.warmthShort')}</span>
             <span class="vital-track"><span id="bar-warmth" class="vital-fill warm" style:width="{ui.hud.warmthPct}%"></span></span>
           </div>
-          <div class="vital" role="meter" aria-label="Energy" aria-valuemin={0} aria-valuemax={100} aria-valuenow={ui.hud.energyPct}>
-            <span class="vital-icon energy">E</span>
+          <div class="vital" role="meter" aria-label={i18n.t('hud.energy')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={ui.hud.energyPct}>
+            <span class="vital-icon energy">{i18n.t('hud.energyShort')}</span>
             <span class="vital-track"><span id="bar-energy" class="vital-fill energy" style:width="{ui.hud.energyPct}%"></span></span>
           </div>
         </div>
       {:else}
-        <div id="explorer-pill" class="explorer-pill">Explorer Mode</div>
+        <div id="explorer-pill" class="explorer-pill">{i18n.t('mode.explorer')}</div>
       {/if}
     </div>
     <div id="status-pill" class={['status-pill', { hidden: !ui.hud.statusVisible }]} aria-live="polite">
@@ -55,17 +56,17 @@
 
   <div class="hud-right">
     <div class="hud-buttons">
-      <button id="btn-craft" class="icon-btn" type="button" aria-label="Craft and build" title="Craft (C)" onclick={() => controller.toggleModal('craft')}>
+      <button id="btn-craft" class="icon-btn" type="button" aria-label={i18n.t('hud.craftAria')} title={i18n.t('hud.craftTitle')} onclick={() => controller.toggleModal('craft')}>
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
         <span id="craft-dot" class={['notif-dot', { hidden: !ui.hud.craftDot }]}></span>
       </button>
-      <button id="btn-map" class="icon-btn" type="button" aria-label="Open map" title="Map (M)" onclick={() => controller.toggleModal('map')}>
+      <button id="btn-map" class="icon-btn" type="button" aria-label={i18n.t('hud.mapAria')} title={i18n.t('hud.mapTitle')} onclick={() => controller.toggleModal('map')}>
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
       </button>
-      <button id="btn-settings" class="icon-btn" type="button" aria-label="Settings" title="Settings" onclick={() => controller.toggleModal('settings')}>
+      <button id="btn-settings" class="icon-btn" type="button" aria-label={i18n.t('hud.settingsAria')} title={i18n.t('hud.settingsTitle')} onclick={() => controller.toggleModal('settings')}>
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
-      <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle sound" title="Mute" onclick={() => controller.toggleMute()}>
+      <button id="btn-mute" class="icon-btn" type="button" aria-label={i18n.t('hud.muteAria')} title={i18n.t('hud.muteTitle')} onclick={() => controller.toggleMute()}>
         {#if ui.muted}
           <svg id="icon-sound-off" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
         {:else}
@@ -73,7 +74,7 @@
         {/if}
       </button>
     </div>
-    <button id="minimap-wrap" class={['minimap-wrap', { hidden: ui.hud.inCave }]} type="button" aria-label="Expand world map" onclick={() => controller.toggleModal('map')}>
+    <button id="minimap-wrap" class={['minimap-wrap', { hidden: ui.hud.inCave }]} type="button" aria-label={i18n.t('hud.expandMapAria')} onclick={() => controller.toggleModal('map')}>
       <canvas id="minimap-canvas" width="96" height="96" bind:this={minimapCanvas}></canvas>
     </button>
   </div>
@@ -132,11 +133,13 @@
     padding: 8px 11px;
     backdrop-filter: blur(8px);
     min-width: 148px;
+    max-width: calc(100vw - 190px);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
   }
 
   .status-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
@@ -172,7 +175,8 @@
   .vital-icon {
     font-size: 10px;
     font-weight: 800;
-    width: 14px;
+    min-width: 14px;
+    width: auto;
     text-align: center;
   }
 
@@ -207,16 +211,18 @@
   .status-pill {
     pointer-events: none;
     align-self: flex-start;
+    max-width: calc(100vw - 140px);
     background: var(--panel-bg);
     border: 1px solid rgba(255, 214, 102, 0.38);
     border-radius: 99px;
     padding: 4px 10px;
     font-size: 11px;
     font-weight: 800;
+    line-height: 1.25;
     color: #ffe9a8;
     backdrop-filter: blur(8px);
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
-    white-space: nowrap;
+    white-space: normal;
   }
 
   .dungeon-banner {
@@ -260,6 +266,7 @@
   #hud.in-cave .dungeon-banner {
     flex: 1 0 100%;
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
@@ -274,7 +281,7 @@
 
   #hud.in-cave .dungeon-hint {
     font-size: 11px;
-    text-align: right;
+    text-align: end;
   }
 
   .hud-buttons {
@@ -355,7 +362,10 @@
     top: calc(78px + env(safe-area-inset-top));
     left: 50%;
     transform: translateX(-50%);
+    max-width: calc(100vw - 24px);
     display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     align-items: center;
     gap: 8px;
     background: var(--panel-strong);

@@ -28,7 +28,12 @@ import type {
 
 export const DRIFT_RADIUS = 13;
 
-export function generateDriftCave(worldSeed: string, entranceId: string, tier: TierNumber = 1): DriftCave {
+export function generateDriftCave(
+  worldSeed: string,
+  entranceId: string,
+  tier: TierNumber = 1,
+  nameKey?: string
+): DriftCave {
   const seed = hashSeed(`${worldSeed}::drift::${entranceId}::t${tier}`);
   const rng = mulberry32(seed);
   const info = TIER_INFO[tier];
@@ -328,7 +333,7 @@ export function generateDriftCave(worldSeed: string, entranceId: string, tier: T
     worldSeed,
     entranceId,
     tier,
-    name: info.name,
+    nameKey: nameKey || info.nameKey,
     reward: info.reward,
     rewardCount: info.rewardCount,
     width,

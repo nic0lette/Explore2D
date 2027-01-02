@@ -2,6 +2,7 @@
   import { fade, fly } from 'svelte/transition';
   import { ISLAND_DEFS, ISLAND_ORDER } from '../core/islands.ts';
   import type { GameController } from '../app/gameController.ts';
+  import { i18n } from '../i18n/store.svelte.ts';
 
   interface Props {
     controller: GameController;
@@ -38,7 +39,7 @@
   class="modal-backdrop"
   role="dialog"
   aria-modal="true"
-  aria-label="World Map"
+  aria-label={i18n.t('map.aria')}
   tabindex="-1"
   onclick={handleBackdropClick}
   transition:fade={{ duration: 150 }}
@@ -46,10 +47,10 @@
   <div class="sheet-panel map-panel" transition:fly={{ y: 24, duration: 180 }}>
     <div class="sheet-header">
       <h2 id="map-title">{mapData.title}</h2>
-      <button id="btn-close-map" class="icon-btn small" type="button" aria-label="Close" onclick={() => controller.closeAllModals()}>×</button>
+      <button id="btn-close-map" class="icon-btn small" type="button" aria-label={i18n.t('common.close')} onclick={() => controller.closeAllModals()}>×</button>
     </div>
 
-    <div id="sea-chart" class="sea-chart" aria-label="Connected Islands">
+    <div id="sea-chart" class="sea-chart" aria-label={i18n.t('map.connectedIslandsAria')}>
       {#each islands as item (item.id)}
         {#if item.idx > 0}
           <span class={['sea-link', { linked: item.unlocked }]} aria-hidden="true"></span>
@@ -58,11 +59,15 @@
           type="button"
           class={['island-node', { active: item.isCurrent, unlocked: item.unlocked && !item.isCurrent, locked: !item.unlocked }]}
           disabled={!item.unlocked || item.isCurrent}
-          title={item.isCurrent ? `${item.def.name} (Current)` : item.unlocked ? `Travel to ${item.def.name}` : item.def.unlockHint}
+          title={item.isCurrent
+            ? i18n.t('map.islandCurrentTitle', { name: i18n.tKey(item.def.nameKey) })
+            : item.unlocked
+              ? i18n.t('map.islandTravelTitle', { name: i18n.tKey(item.def.nameKey) })
+              : i18n.tKey(item.def.unlockHintKey)}
           onclick={() => controller.travelIsland(item.id)}
         >
-          <span class="island-name">{item.unlocked ? item.def.shortName : 'Locked'}</span>
-          <span class="climate-tag {item.def.climate}">{item.unlocked ? item.def.climateLabel : 'Portal'}</span>
+          <span class="island-name">{item.unlocked ? i18n.tKey(item.def.shortNameKey) : i18n.t('common.locked')}</span>
+          <span class="climate-tag {item.def.climate}">{item.unlocked ? i18n.tKey(item.def.climateKey) : i18n.t('map.lockedClimate')}</span>
         </button>
       {/each}
     </div>
@@ -70,13 +75,13 @@
     <canvas id="big-map-canvas" width="320" height="320" bind:this={bigMapCanvas}></canvas>
 
     <div class="map-legend">
-      <span><i class="dot fire"></i>Camp</span>
-      <span><i class="dot portal"></i>Portal</span>
-      <span><i class="dot shrine"></i>Shrine</span>
-      <span><i class="dot t1"></i>T1 Burrow</span>
-      <span><i class="dot t2"></i>T2 Grotto</span>
-      <span><i class="dot t3"></i>T3 Spire</span>
-      <span><i class="dot t4"></i>T4 Vault</span>
+      <span><i class="dot fire"></i>{i18n.t('map.legend.camp')}</span>
+      <span><i class="dot portal"></i>{i18n.t('map.legend.portal')}</span>
+      <span><i class="dot shrine"></i>{i18n.t('map.legend.shrine')}</span>
+      <span><i class="dot t1"></i>{i18n.t('map.legend.t1')}</span>
+      <span><i class="dot t2"></i>{i18n.t('map.legend.t2')}</span>
+      <span><i class="dot t3"></i>{i18n.t('map.legend.t3')}</span>
+      <span><i class="dot t4"></i>{i18n.t('map.legend.t4')}</span>
     </div>
 
     <p id="map-stats" class="map-stats">{mapData.statsText}</p>
@@ -111,7 +116,7 @@
     width: 9px;
     height: 9px;
     border-radius: 50%;
-    margin-right: 4px;
+    margin-inline-end: 4px;
   }
 
   .dot.fire { background: #ff8c3a; }
@@ -199,6 +204,8 @@
     border-radius: 99px;
     background: rgba(255, 255, 255, 0.1);
     color: var(--text-muted);
+    max-width: 100%;
+    text-align: center;
   }
 
   .climate-tag.temperate { color: #b5e39d; background: rgba(134, 186, 109, 0.18); }

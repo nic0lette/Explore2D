@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fade, fly } from 'svelte/transition';
   import type { GameController } from '../app/gameController.ts';
+  import { i18n } from '../i18n/store.svelte.ts';
 
   interface Props {
     controller: GameController;
@@ -11,15 +12,17 @@
   const cfg = $derived(ui.touchConfig);
 
   function formatRingLabel(px: number): string {
-    if (px <= 70) return `${px} px · Tight`;
-    if (px <= 96) return `${px} px · Medium`;
-    return `${px} px · Wide`;
+    const val = i18n.formatNumber(px);
+    if (px <= 70) return i18n.t('settings.ringTight', { px: val });
+    if (px <= 96) return i18n.t('settings.ringMedium', { px: val });
+    return i18n.t('settings.ringWide', { px: val });
   }
 
   function formatBounceLabel(ms: number): string {
-    if (ms <= 190) return `${ms} ms · Snappy`;
-    if (ms <= 310) return `${ms} ms · Normal`;
-    return `${ms} ms · Relaxed`;
+    const val = i18n.formatNumber(ms);
+    if (ms <= 190) return i18n.t('settings.bounceSnappy', { ms: val });
+    if (ms <= 310) return i18n.t('settings.bounceNormal', { ms: val });
+    return i18n.t('settings.bounceRelaxed', { ms: val });
   }
 
   function handleBackdropClick(e: MouseEvent): void {
@@ -33,37 +36,51 @@
   class="modal-backdrop"
   role="dialog"
   aria-modal="true"
-  aria-label="Settings"
+  aria-label={i18n.t('settings.title')}
   tabindex="-1"
   onclick={handleBackdropClick}
   transition:fade={{ duration: 150 }}
 >
   <div class="sheet-panel settings-panel" transition:fly={{ y: 24, duration: 180 }}>
     <div class="sheet-header">
-      <h2>Settings</h2>
-      <button id="btn-close-settings" class="icon-btn small" type="button" aria-label="Close" onclick={() => controller.closeAllModals()}>×</button>
+      <h2>{i18n.t('settings.title')}</h2>
+      <button id="btn-close-settings" class="icon-btn small" type="button" aria-label={i18n.t('common.close')} onclick={() => controller.closeAllModals()}>×</button>
     </div>
 
     <div class="settings-body">
       <div class="setting-row">
-        <span>Game Mode</span>
+        <span>{i18n.t('settings.gameMode')}</span>
         <button id="btn-toggle-mode" class="chip-btn accent" type="button" onclick={() => controller.toggleMode()}>
-          {ui.mode === 'cozy' ? 'Cozy Survival' : 'Explorer Mode'}
+          {ui.mode === 'cozy' ? i18n.t('mode.cozy') : i18n.t('mode.explorer')}
         </button>
+      </div>
+
+      <div class="setting-row">
+        <label for="select-language">{i18n.t('settings.language')}</label>
+        <select
+          id="select-language"
+          class="setting-select"
+          value={i18n.locale}
+          onchange={(e) => controller.setLocale((e.currentTarget as HTMLSelectElement).value)}
+        >
+          {#each i18n.locales as loc (loc.code)}
+            <option value={loc.code}>{loc.nativeName}</option>
+          {/each}
+        </select>
       </div>
 
       <div class="settings-group">
         <div class="settings-group-header">
-          <span>One-Handed Dash</span>
-          <button id="btn-reset-controls" class="chip-btn" type="button" onclick={() => controller.resetTouchConfig()}>Reset</button>
+          <span>{i18n.t('settings.oneHandedDash')}</span>
+          <button id="btn-reset-controls" class="chip-btn" type="button" onclick={() => controller.resetTouchConfig()}>{i18n.t('common.reset')}</button>
         </div>
 
         <div class="setting-slider-block">
           <div class="setting-slider-top">
-            <label for="range-dash-ring">Outer Dash Ring</label>
+            <label for="range-dash-ring">{i18n.t('settings.outerDashRing')}</label>
             <div class="setting-slider-actions">
               <span id="dash-ring-val" class="setting-val">
-                {cfg.overdriveEnabled ? formatRingLabel(cfg.overdriveRadius) : 'Off'}
+                {cfg.overdriveEnabled ? formatRingLabel(cfg.overdriveRadius) : i18n.t('common.off')}
               </span>
               <button
                 id="btn-toggle-ring"
@@ -72,7 +89,7 @@
                 aria-pressed={cfg.overdriveEnabled}
                 onclick={() => controller.updateTouchConfig({ overdriveEnabled: !cfg.overdriveEnabled })}
               >
-                {cfg.overdriveEnabled ? 'On' : 'Off'}
+                {cfg.overdriveEnabled ? i18n.t('common.on') : i18n.t('common.off')}
               </button>
             </div>
           </div>
@@ -87,15 +104,15 @@
             disabled={!cfg.overdriveEnabled}
             oninput={(e) => controller.updateTouchConfig({ overdriveRadius: Number((e.currentTarget as HTMLInputElement).value) })}
           />
-          <p class="setting-subhint">Stretch past the dashed ring to dash without lifting your thumb.</p>
+          <p class="setting-subhint">{i18n.t('settings.outerDashRingHint')}</p>
         </div>
 
         <div class="setting-slider-block">
           <div class="setting-slider-top">
-            <label for="range-bounce-ms">Quick Thumb-Bounce</label>
+            <label for="range-bounce-ms">{i18n.t('settings.quickThumbBounce')}</label>
             <div class="setting-slider-actions">
               <span id="bounce-ms-val" class="setting-val">
-                {cfg.bounceEnabled ? formatBounceLabel(cfg.bounceWindowMs) : 'Off'}
+                {cfg.bounceEnabled ? formatBounceLabel(cfg.bounceWindowMs) : i18n.t('common.off')}
               </span>
               <button
                 id="btn-toggle-bounce"
@@ -104,7 +121,7 @@
                 aria-pressed={cfg.bounceEnabled}
                 onclick={() => controller.updateTouchConfig({ bounceEnabled: !cfg.bounceEnabled })}
               >
-                {cfg.bounceEnabled ? 'On' : 'Off'}
+                {cfg.bounceEnabled ? i18n.t('common.on') : i18n.t('common.off')}
               </button>
             </div>
           </div>
@@ -119,39 +136,39 @@
             disabled={!cfg.bounceEnabled}
             oninput={(e) => controller.updateTouchConfig({ bounceWindowMs: Number((e.currentTarget as HTMLInputElement).value) })}
           />
-          <p class="setting-subhint">Lift briefly and touch back down nearby to dash and keep steering.</p>
+          <p class="setting-subhint">{i18n.t('settings.quickThumbBounceHint')}</p>
         </div>
       </div>
 
       <div class="setting-row">
-        <span>Current Seed</span>
+        <span>{i18n.t('settings.currentSeed')}</span>
         <code id="settings-seed">{ui.seed}</code>
       </div>
 
       <div class="setting-row">
-        <span>Version</span>
+        <span>{i18n.t('settings.version')}</span>
         <code id="settings-version">{ui.appVersion}</code>
       </div>
 
       <div class="settings-actions">
         {#if ui.canInstallPwa}
           <button id="btn-install-pwa" class="btn-primary" type="button" onclick={() => void controller.installPwa()}>
-            Install App
+            {i18n.t('settings.installApp')}
           </button>
         {/if}
         <button id="btn-copy-seed" class="btn-secondary" type="button" onclick={() => void controller.copyShareLink()}>
-          Copy Share Link
+          {i18n.t('settings.copyShareLink')}
         </button>
         <button id="btn-new-world" class="btn-secondary" type="button" onclick={() => controller.requestNewWorld()}>
-          Generate New World
+          {i18n.t('settings.generateNewWorld')}
         </button>
         {#if ui.scene === 'dungeon'}
           <button id="btn-leave-dungeon" class="btn-secondary" type="button" onclick={() => controller.leaveDungeon()}>
-            Return to Surface
+            {i18n.t('settings.returnToSurface')}
           </button>
         {/if}
         <button id="btn-return-title" class="btn-ghost" type="button" onclick={() => controller.returnToTitle()}>
-          Back to Title
+          {i18n.t('settings.backToTitle')}
         </button>
       </div>
     </div>
@@ -298,10 +315,24 @@
 
   .setting-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
+    gap: 10px;
     font-size: 13px;
     font-weight: 700;
+  }
+
+  .setting-select {
+    padding: 6px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--panel-border);
+    background: rgba(0, 0, 0, 0.28);
+    color: var(--text-main);
+    font-family: "Nunito", sans-serif;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
   }
 
   .setting-row code {

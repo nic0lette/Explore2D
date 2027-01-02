@@ -276,7 +276,6 @@ export function repairPortal(state: GameState, portal: Portal | null | undefined
     type: 'portal_repaired',
     portal,
     targetIslandId: portal.targetIslandId,
-    targetName: ISLAND_DEFS[portal.targetIslandId]?.name || portal.targetIslandId,
     x: px,
     y: py
   });
@@ -323,9 +322,7 @@ function executeIslandTravel(state: GameState, targetIslandId: IslandId, events:
     type: 'island_travel',
     fromIslandId: prevIslandId,
     islandId: targetIslandId,
-    islandName: nextWorld.islandName,
-    climate: nextWorld.climate,
-    climateLabel: ISLAND_DEFS[targetIslandId]?.climateLabel || nextWorld.climate
+    climate: nextWorld.climate
   });
 }
 
@@ -351,7 +348,7 @@ export function travelToIsland(
 }
 
 export function enterDungeonInstant(state: GameState, entrance: DungeonEntrance, events: GameEvent[] = []): void {
-  const dg = generateDriftCave(state.seed, entrance.id, entrance.tier);
+  const dg = generateDriftCave(state.seed, entrance.id, entrance.tier, entrance.nameKey);
   if (state.clearedDungeons.has(entrance.id)) {
     dg.isMasteryRun = true;
     dg.relicCollected = false;
@@ -516,11 +513,11 @@ export function upgradeHearth(state: GameState, events: GameEvent[] = []): Actio
   events.push({
     type: 'hearth_upgrade',
     level: next.level,
-    name: next.name,
+    nameKey: next.nameKey,
     x: (hearth.tx + 0.5) * OW_TILE,
     y: (hearth.ty + 0.5) * OW_TILE
   });
-  return { ok: true, level: next.level, name: next.name };
+  return { ok: true, level: next.level, nameKey: next.nameKey };
 }
 
 export function eatBerry(state: GameState, events: GameEvent[] = []): ActionResult {
@@ -564,13 +561,13 @@ export function craftRecipe(state: GameState, recipeId: string, events: GameEven
       state.warmth = Math.min(SURVIVAL.MAX_WARMTH, state.warmth + SURVIVAL.WARM_TREAT_WARMTH);
       state.energy = Math.min(SURVIVAL.MAX_ENERGY, state.energy + SURVIVAL.WARM_TREAT_ENERGY);
     }
-    events.push({ type: 'consume', recipeId, name: recipe.name, x: state.player.x, y: state.player.y });
+    events.push({ type: 'consume', recipeId, nameKey: recipe.nameKey, x: state.player.x, y: state.player.y });
     return { ok: true, action: 'consumed' };
   }
 
   if (recipe.kind === 'gear') {
     state.gear[recipeId as GearId] = true;
-    events.push({ type: 'gear_crafted', gearId: recipeId, name: recipe.name, x: state.player.x, y: state.player.y });
+    events.push({ type: 'gear_crafted', gearId: recipeId, nameKey: recipe.nameKey, x: state.player.x, y: state.player.y });
     return { ok: true, action: 'gear_crafted', gearId: recipeId };
   }
 

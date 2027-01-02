@@ -3,6 +3,7 @@
  */
 
 import { RESOURCE_META, DRIFT_TUNING } from '../core/constants.ts';
+import { formatNumber, t as translate } from '../i18n/core.ts';
 import type { CaveRenderInsets, GameState, ParticleSystem, TierNumber } from '../core/types.ts';
 
 interface DriftPalette {
@@ -736,7 +737,14 @@ export function createDriftRenderer(): DriftRenderer {
     if (botPad > 0) ctx.fillRect(0, height - botPad - 1, width, 1);
 
     if (p.flowCombo >= 2) {
-      const pw = p.surgeActive ? 112 : 76;
+      ctx.font = '800 12px "Nunito", system-ui, sans-serif';
+      const comboText = p.surgeActive
+        ? translate('canvas.surge', { combo: formatNumber(p.flowCombo) })
+        : translate('canvas.flow', { combo: formatNumber(p.flowCombo) });
+      const pw = Math.min(
+        width - 24,
+        Math.max(p.surgeActive ? 112 : 76, Math.ceil(ctx.measureText(comboText).width) + 22)
+      );
       const ph = 30;
       const px = width - pw - 12;
       const py = topPad + 10;
@@ -756,19 +764,22 @@ export function createDriftRenderer(): DriftRenderer {
       ctx.fill();
 
       ctx.fillStyle = p.surgeActive ? '#ffe27a' : '#78f5e1';
-      ctx.font = '800 12px "Nunito", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(p.surgeActive ? `×${p.flowCombo} SURGE!` : `×${p.flowCombo} Flow`, px + pw / 2, py + 12);
+      ctx.fillText(comboText, px + pw / 2, py + 12);
     }
 
     const closedGate = cave.gates.find((g) => !g.open);
     let labelTarget = cave.relicPos;
-    let labelPrefix = cave.relicCollected ? 'Exit' : cave.isMasteryRun ? 'Crown' : 'Relic';
+    let labelPrefix = cave.relicCollected
+      ? translate('canvas.waypoint.exit')
+      : cave.isMasteryRun
+        ? translate('canvas.waypoint.crown')
+        : translate('canvas.waypoint.relic');
     let labelColor = cave.relicCollected ? '#ffdf85' : pal.accent;
     if (closedGate && !cave.relicCollected && p.y < closedGate.y) {
       labelTarget = { x: closedGate.bellX, y: closedGate.bellY };
-      labelPrefix = 'Bell';
+      labelPrefix = translate('canvas.waypoint.bell');
       labelColor = '#f5ba52';
     }
     const dx = labelTarget.x - p.x;
@@ -777,20 +788,26 @@ export function createDriftRenderer(): DriftRenderer {
     if (dist > 160) {
       const bx = width / 2;
       const by = dy >= 0 ? topPad + playH - 20 : topPad + 20;
+      const arrow = dy >= 0 ? '↓' : '↑';
+      const stepsAway = Math.max(1, Math.round(dist / 40));
+      const waypointText = translate('canvas.waypoint.pill', {
+        arrow,
+        label: labelPrefix,
+        distance: formatNumber(stepsAway)
+      });
+      ctx.font = '800 11px "Nunito", system-ui, sans-serif';
+      const pillW = Math.min(width - 24, Math.max(84, Math.ceil(ctx.measureText(waypointText).width) + 22));
       ctx.fillStyle = 'rgba(24, 30, 26, 0.85)';
       ctx.strokeStyle = 'rgba(242, 232, 206, 0.2)';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.roundRect(bx - 42, by - 12, 84, 24, 99);
+      ctx.roundRect(bx - pillW / 2, by - 12, pillW, 24, 99);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = labelColor;
-      ctx.font = '800 11px "Nunito", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const arrow = dy >= 0 ? '↓' : '↑';
-      const stepsAway = Math.max(1, Math.round(dist / 40));
-      ctx.fillText(`${arrow} ${labelPrefix} ${stepsAway}`, bx, by);
+      ctx.fillText(waypointText, bx, by);
     }
   }
 

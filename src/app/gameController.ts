@@ -4,7 +4,6 @@
  */
 
 import {
-  BIOME_NAMES,
   FIXED_DT,
   OW_PLAYER,
   OW_TILE,
@@ -15,6 +14,9 @@ import {
 } from '../core/constants.ts';
 import { RECIPES, RECIPE_BY_ID, canAfford, getNextHearthUpgrade } from '../core/recipes.ts';
 import { makeSeedString } from '../core/prng.ts';
+import { BIOME_DEFS } from '../data/biomes.ts';
+import { formatNumber, t, tKey, tp, type MessageKey } from '../i18n/core.ts';
+import { i18n } from '../i18n/store.svelte.ts';
 import {
   createGameState,
   stepGame,
@@ -93,11 +95,11 @@ const ALWAYS_SHOW_INV = new Set<ResourceId>([
   RESOURCE.CRYSTAL
 ]);
 
-const WEATHER_LABELS: Partial<Record<string, string>> = {
-  [WEATHER_TYPES.SUNBEAM]: 'Sunbeam',
-  [WEATHER_TYPES.BREEZE]: 'Breeze',
-  [WEATHER_TYPES.FIREFLIES]: 'Fireflies',
-  [WEATHER_TYPES.STARFALL]: 'Starfall'
+const WEATHER_LABEL_KEYS: Partial<Record<string, MessageKey>> = {
+  [WEATHER_TYPES.SUNBEAM]: 'weather.sunbeam',
+  [WEATHER_TYPES.BREEZE]: 'weather.breeze',
+  [WEATHER_TYPES.FIREFLIES]: 'weather.fireflies',
+  [WEATHER_TYPES.STARFALL]: 'weather.starfall'
 };
 
 export interface GameController {
@@ -118,6 +120,7 @@ export interface GameController {
   upgradeHearth: () => void;
   travelIsland: (id: IslandId) => void;
   toggleMode: () => void;
+  setLocale: (code: string) => void;
   updateTouchConfig: (patch: Partial<TouchConfig>) => void;
   resetTouchConfig: () => void;
   copyShareLink: () => Promise<void>;
@@ -233,10 +236,23 @@ export function createGameController(): GameController {
     const shrineDone = (state.world.shrines || []).filter((sh) => sh.solved).length;
     const unlockedCount = state.unlockedIslands ? state.unlockedIslands.size : 1;
     ui.mapData = {
-      title: state.world.islandName || 'World Map',
+      title: state.world.islandNameKey ? tKey(state.world.islandNameKey) : t('map.titleFallback'),
       currentIslandId: state.currentIslandId || 'hearth_isle',
       unlockedIslands: Array.from(state.unlockedIslands || ['hearth_isle']),
-      statsText: `${state.world.size}×${state.world.size} · ${unlockedCount}/${ISLAND_ORDER.length} Islands · ${islandCleared}/${state.world.entrances.length} Caves · ${shrineDone}/${shrineTotal} Shrines · ★ ${mt.stars}/${mt.maxStars}`
+      statsText: t('map.stats', {
+        size: formatNumber(state.world.size),
+        unlocked: formatNumber(unlockedCount),
+        totalIslands: formatNumber(ISLAND_ORDER.length),
+        islands: tp('stats.islands', ISLAND_ORDER.length),
+        clearedCaves: formatNumber(islandCleared),
+        totalCaves: formatNumber(state.world.entrances.length),
+        caves: tp('stats.caves', state.world.entrances.length),
+        solvedShrines: formatNumber(shrineDone),
+        totalShrines: formatNumber(shrineTotal),
+        shrines: tp('stats.shrines', shrineTotal),
+        stars: formatNumber(mt.stars),
+        maxStars: formatNumber(mt.maxStars)
+      })
     };
   }
 
@@ -263,38 +279,46 @@ export function createGameController(): GameController {
     ui.seed = state.seed;
 
     const phase = getDayPhase(state.timeOfDay);
-    const phaseStr = `Day ${state.day} · ${phase[0].toUpperCase() + phase.slice(1)}`;
+    const phaseLabel = t(`phase.${phase}` as MessageKey);
+    const phaseStr = t('hud.dayPhase', { day: formatNumber(state.day), phase: phaseLabel });
 
     let biomeLabel: string;
     let dungeonTitle = ui.hud.dungeonTitle;
     let dungeonHint = ui.hud.dungeonHint;
     if (!inCave) {
       const b = getBiomeAt(state.world, state.player.x, state.player.y);
-      const islandShort = ISLAND_DEFS[state.currentIslandId]?.shortName || 'Isle';
-      biomeLabel = `${islandShort} · ${BIOME_NAMES[b] || 'Wilderness'}`;
+      const islandDef = ISLAND_DEFS[state.currentIslandId];
+      const islandShort = islandDef ? tKey(islandDef.shortNameKey) : t('island.fallbackShort');
+      const biomeDef = BIOME_DEFS[b];
+      const biomeName = biomeDef ? tKey(biomeDef.nameKey) : t('biome.wilderness');
+      biomeLabel = t('hud.islandBiome', { island: islandShort, biome: biomeName });
     } else {
       const dg = state.activeDungeon;
-      biomeLabel = `Tier ${dg?.tier || 1} Vault`;
-      dungeonTitle = dg ? dg.name : 'Vault';
+      biomeLabel = t('hud.tierVault', { tier: dg?.tier || 1 });
+      dungeonTitle = dg ? tKey(dg.nameKey) : t('cave.fallbackTitle');
       dungeonHint = dg?.relicCollected
-        ? 'Portal open at bottom Vault!'
+        ? t('hud.caveHint.portalOpen')
         : dg?.player?.surgeActive
-          ? `SURGE! ×${dg.player.flowCombo} · Tap Pulse!`
+          ? t('hud.caveHint.surge', { combo: formatNumber(dg.player.flowCombo) })
           : state.gear.glider
-            ? 'Glide, Hoop & Pulse · Exit bottom'
-            : 'Steer & Pulse Buds · Exit bottom';
+            ? t('hud.caveHint.glider')
+            : t('hud.caveHint.default');
     }
 
     const badges: string[] = [];
     if (!inCave && state.player.forageStreak >= 2) {
-      badges.push(`Streak ×${state.player.forageStreak}`);
+      badges.push(t('hud.badge.streak', { count: formatNumber(state.player.forageStreak) }));
     }
     if (!inCave && state.weather?.type && state.weather.type !== WEATHER_TYPES.CALM) {
-      const label = WEATHER_LABELS[state.weather.type];
-      if (label) badges.push(label);
+      const key = WEATHER_LABEL_KEYS[state.weather.type];
+      if (key) badges.push(t(key));
     }
-    if ((state.buffs?.tailwind || 0) > 0) badges.push(`Tailwind ${Math.ceil(state.buffs.tailwind)}s`);
-    if ((state.buffs?.flowElixir || 0) > 0) badges.push(`Elixir ${Math.ceil(state.buffs.flowElixir)}s`);
+    if ((state.buffs?.tailwind || 0) > 0) {
+      badges.push(t('hud.badge.tailwind', { seconds: formatNumber(Math.ceil(state.buffs.tailwind)) }));
+    }
+    if ((state.buffs?.flowElixir || 0) > 0) {
+      badges.push(t('hud.badge.elixir', { seconds: formatNumber(Math.ceil(state.buffs.flowElixir)) }));
+    }
 
     let cdFrac = 0;
     if (inCave && state.activeDungeon?.player) {
@@ -311,47 +335,51 @@ export function createGameController(): GameController {
     let actionLabel = ui.hud.actionLabel;
     if (state.placementMode) {
       placementVisible = true;
-      placementText = `Place ${RECIPE_BY_ID[state.placementMode]?.name || state.placementMode.replace('_', ' ')}`;
+      const recipe = RECIPE_BY_ID[state.placementMode];
+      const name = recipe ? tKey(recipe.nameKey) : state.placementMode.replace('_', ' ');
+      placementText = t('hud.placePrompt', { name });
       actionVisible = true;
-      actionLabel = 'Place';
+      actionLabel = t('action.place');
     } else if (inCave) {
       if (state.activeDungeon?.player?.nearPortal) {
         actionVisible = true;
-        actionLabel = 'Leave';
+        actionLabel = t('action.leave');
       }
     } else if (state.interactable) {
       actionVisible = true;
       const k = state.interactable.kind;
       actionLabel = k === 'entrance'
-        ? (state.interactable.cleared ? `T${state.interactable.target.tier} Vault` : `Enter T${state.interactable.target.tier}`)
+        ? state.interactable.cleared
+          ? t('action.tierVault', { tier: state.interactable.target.tier })
+          : t('action.enterTier', { tier: state.interactable.target.tier })
         : k === 'portal_repair'
-          ? 'Repair'
+          ? t('action.repair')
           : k === 'portal_travel'
-            ? 'Travel'
+            ? t('action.travel')
             : k === 'node'
-              ? 'Gather'
+              ? t('action.gather')
               : k === 'waystone'
-                ? 'Warp'
+                ? t('action.warp')
                 : k === 'hearth_warp'
-                  ? 'Warp'
+                  ? t('action.warp')
                   : k === 'hearth_upgrade'
-                    ? 'Upgrade'
+                    ? t('action.upgrade')
                     : k === 'roast'
-                      ? 'Roast'
-                      : 'Take';
+                      ? t('action.roast')
+                      : t('action.take');
     }
 
     const berries = state.inventory[RESOURCE.BERRY] || 0;
     const eatVisible = berries > 0 && state.mode === 'cozy' && (state.energy < 90 || state.warmth < 90);
 
-    let invKey = '';
+    let invKey = `${i18n.locale}|`;
     const pills: InventoryPill[] = [];
     for (const key of INV_SHOW_ORDER) {
       const amt = state.inventory[key] || 0;
       if (amt <= 0 && !ALWAYS_SHOW_INV.has(key)) continue;
       invKey += `${key}:${amt}|`;
       const meta = RESOURCE_META[key];
-      pills.push({ key, amount: amt, short: meta.short, color: meta.color });
+      pills.push({ key, amount: amt, short: tKey(meta.shortKey), color: meta.color });
     }
 
     ui.hud = {
@@ -364,7 +392,7 @@ export function createGameController(): GameController {
       statusVisible: badges.length > 0,
       dungeonTitle,
       dungeonHint,
-      pulseLabel: inCave ? 'Pulse' : 'Dash',
+      pulseLabel: inCave ? t('hud.pulse') : t('hud.dash'),
       cdPct: Math.round(cdFrac * 100),
       cooling: cdFrac > 0.02,
       placementVisible,
@@ -407,8 +435,8 @@ export function createGameController(): GameController {
       },
       onHudSync: () => syncHud(true),
       getGlobalMasteryStars,
-      onVictory: (statsText) => {
-        ui.victoryStats = statsText;
+      onVictory: (data) => {
+        ui.victoryData = data;
         if (victoryTimer !== null) clearTimeout(victoryTimer);
         victoryTimer = setTimeout(() => {
           victoryTimer = null;
@@ -458,8 +486,8 @@ export function createGameController(): GameController {
     }
     closeAllModals();
     ui.confirmDialog = {
-      title: 'Start a New World?',
-      body: `Your current Day ${meta.day} (${meta.seed}) journey will be replaced.`,
+      title: t('confirm.newWorldTitle'),
+      body: t('confirm.newWorldBody', { day: formatNumber(meta.day), seed: meta.seed }),
       onConfirm: onProceed
     };
     ui.modalStack = ['confirm'];
@@ -854,9 +882,15 @@ export function createGameController(): GameController {
     toggleMode: () => {
       state.mode = state.mode === 'cozy' ? 'explorer' : 'cozy';
       ui.mode = state.mode;
-      showToast(`Switched to ${state.mode === 'cozy' ? 'Cozy Survival' : 'Explorer Mode'}`);
+      showToast(t('toast.modeSwitched', { mode: state.mode === 'cozy' ? t('mode.cozy') : t('mode.explorer') }));
       syncHud(true);
       saveGame();
+    },
+    setLocale: (code: string) => {
+      i18n.setLocale(code);
+      syncHud(true);
+      syncCraftData();
+      syncMapData();
     },
     updateTouchConfig: (patch: Partial<TouchConfig>) => {
       const next = inputMgr ? inputMgr.setConfig(patch) : { ...ui.touchConfig, ...patch };
@@ -867,14 +901,14 @@ export function createGameController(): GameController {
       const next = inputMgr ? inputMgr.setConfig({ ...DEFAULT_TOUCH_CONFIG }) : { ...DEFAULT_TOUCH_CONFIG };
       ui.touchConfig = next;
       saveTouchConfig(next);
-      showToast('Dash controls reset to default', 1.8);
+      showToast(t('toast.controlsReset'), 1.8);
     },
     copyShareLink: async () => {
       try {
         await navigator.clipboard.writeText(getShareUrl(state.seed));
-        showToast('Share link copied!');
+        showToast(t('toast.shareCopied'));
       } catch {
-        showToast(`Seed: ${state.seed}`);
+        showToast(t('toast.shareFallback', { seed: state.seed }));
       }
     },
     installPwa: async () => {
@@ -889,7 +923,7 @@ export function createGameController(): GameController {
         const nextSeed = makeSeedString();
         ui.seedInput = nextSeed;
         enterGame(createGameState({ seed: nextSeed, mode: state.mode }));
-        showToast(`New world: ${nextSeed}`);
+        showToast(t('toast.newWorldCreated', { seed: nextSeed }));
       });
     },
     leaveDungeon: () => {
