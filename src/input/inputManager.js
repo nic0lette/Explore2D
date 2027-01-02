@@ -214,11 +214,11 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     if (stretch > 0) setStretchCss(stretch);
   }
 
-  function applyStickCurve(rawVal) {
-    const abs = Math.abs(rawVal);
-    if (abs <= 0.08) return 0;
-    const scaled = Math.min(1, (abs - 0.08) / 0.5);
-    return Math.sign(rawVal) * scaled;
+  function applyStickCurve(vx, vy) {
+    const mag = Math.hypot(vx, vy);
+    if (mag <= 0.08) return { x: 0, y: 0 };
+    const scaled = Math.min(1, (mag - 0.08) / 0.5);
+    return { x: (vx / mag) * scaled, y: (vy / mag) * scaled };
   }
 
   function startStick(clientX, clientY) {
@@ -616,10 +616,10 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
       ky *= inv;
     }
 
-    const curvedStickX = applyStickCurve(stickVecX);
-    const curvedStickY = Math.abs(stickVecY) > 0.08 ? stickVecY : 0;
-    let moveX = curvedStickX !== 0 ? curvedStickX : kx;
-    let moveY = curvedStickY !== 0 ? curvedStickY : ky;
+    const stick = applyStickCurve(stickVecX, stickVecY);
+    const hasStick = stick.x !== 0 || stick.y !== 0;
+    let moveX = hasStick ? stick.x : kx;
+    let moveY = hasStick ? stick.y : ky;
     if (queuedJumpPress && moveX === 0 && moveY === 0 && (queuedBounceDirX !== 0 || queuedBounceDirY !== 0)) {
       moveX = queuedBounceDirX;
       moveY = queuedBounceDirY;
@@ -645,8 +645,17 @@ export function createInputManager(stickZoneEl, stickBaseEl, stickKnobEl, jumpBt
     return snapshot;
   }
 
+  function clearQueued() {
+    queuedJumpPress = false;
+    queuedJumpRelease = false;
+    queuedAction = false;
+    queuedBounceDirX = 0;
+    queuedBounceDirY = 0;
+  }
+
   return {
     readInput,
+    clearQueued,
     triggerAction: () => { queuedAction = true; },
     triggerPulse: () => { queuedJumpPress = true; },
     setCallbacks: (cbs) => Object.assign(uiCallbacks, cbs),

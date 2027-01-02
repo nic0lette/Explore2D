@@ -395,4 +395,33 @@ test('8. Blocked states (placement mode / modal) disable both #1 and #3', ({ adv
   }
 });
 
+test('9. Radial stick curve is symmetric across X, Y, and 45-degree diagonals, and clearQueued resets pending edges', () => {
+  const h = createHarness();
+  try {
+    // Pure Y half-stick (23px down) must match pure X half-stick (0.84)
+    h.stickZoneEl.dispatch('touchstart', makeTouchEvent([{ identifier: 1, clientX: 100, clientY: 200 }]));
+    h.stickZoneEl.dispatch('touchmove', makeTouchEvent([{ identifier: 1, clientX: 100, clientY: 223 }]));
+    const snapY = h.mgr.readInput();
+    near(snapY.moveX, 0, 0.001, 'pure vertical X');
+    near(snapY.moveY, Math.min(1, (0.5 - 0.08) / 0.5), 0.001, 'curved Y matches curved X');
+
+    // 45-degree diagonal at 23px magnitude must keep moveX === moveY
+    const d = 23 / Math.SQRT2;
+    h.stickZoneEl.dispatch('touchmove', makeTouchEvent([{ identifier: 1, clientX: 100 + d, clientY: 200 + d }]));
+    const snapDiag = h.mgr.readInput();
+    near(snapDiag.moveX, snapDiag.moveY, 0.001, 'diagonal preserves 45-degree angle');
+    near(Math.hypot(snapDiag.moveX, snapDiag.moveY), Math.min(1, (0.5 - 0.08) / 0.5), 0.001, 'diagonal magnitude follows radial curve');
+
+    // clearQueued discards pending pulse and action triggers
+    h.mgr.triggerPulse();
+    h.mgr.triggerAction();
+    h.mgr.clearQueued();
+    const afterClear = h.mgr.readInput();
+    assert.equal(afterClear.pulsePressed, false, 'clearQueued drops queued pulse');
+    assert.equal(afterClear.actionPressed, false, 'clearQueued drops queued action');
+  } finally {
+    h.mgr.destroy();
+  }
+});
+
 console.log(`\nAll ${passed} input manager tests passed!`);

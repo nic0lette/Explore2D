@@ -21,6 +21,7 @@ export function createDriftRenderer() {
   let camX = 310;
   let camY = 120;
   let lastCaveId = null;
+  let lastT = null;
 
   function render(ctx, width, height, state, particles, t, insets = {}) {
     const cave = state.activeDungeon;
@@ -44,13 +45,15 @@ export function createDriftRenderer() {
     const lookAhead = Math.max(0, Math.min(95, p.vy * 0.32));
     const targetCamY = p.y + lookAhead;
 
+    const dt = lastT === null ? 1 / 60 : Math.min(0.05, Math.max(0, t - lastT));
+    lastT = t;
     if (lastCaveId !== cave.id) {
       camX = p.x;
       camY = targetCamY;
       lastCaveId = cave.id;
     } else {
-      camX += (p.x - camX) * 0.1;
-      camY += (targetCamY - camY) * 0.09;
+      camX += (p.x - camX) * (1 - Math.exp(-6.3 * dt));
+      camY += (targetCamY - camY) * (1 - Math.exp(-5.65 * dt));
     }
 
     const drawCamX = cave.width <= viewW ? cave.width / 2 : Math.max(viewW / 2, Math.min(cave.width - viewW / 2, camX));

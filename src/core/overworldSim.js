@@ -14,6 +14,7 @@ import {
   SURVIVAL,
   STRUCTURE,
   RESOURCE,
+  RESOURCE_META,
   TIER_INFO,
   HEARTH_TIERS,
   WEATHER_TYPES
@@ -246,7 +247,7 @@ export function findNearestInteractable(state) {
       const d = Math.hypot(px - nx, py - ny);
       if (d < bestNodeDist) {
         bestNodeDist = d;
-        const name = node.type[0].toUpperCase() + node.type.slice(1);
+        const name = RESOURCE_META[node.type]?.label || node.type;
         bestNode = { kind: 'node', label: `Gather ${name}`, target: node, x: nx, y: ny, dist: d };
       }
     }
@@ -1047,8 +1048,9 @@ export function performCozyRescue(state, events, reason = 'dozed_off') {
     state.inventory[RESOURCE.BERRY] -= 1;
   }
   if (Object.keys(dropped).length > 0 && state.scene === 'overworld') {
+    const satId = (state.nextEntityId = (state.nextEntityId || 1) + 1);
     world.droppedSatchels.push({
-      id: `sat-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      id: `sat-${satId}`,
       tx: Math.floor(player.x / OW_TILE),
       ty: Math.floor(player.y / OW_TILE),
       items: dropped

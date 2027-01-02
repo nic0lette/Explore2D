@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { generateDriftCave, stepDriftCave } from '../src/core/driftDungeon.js';
 import {
   createGameState,
+  stepGame,
+  triggerAction,
+  upgradeHearth,
   enterDungeonInstant,
   exitDungeonInstant,
   repairPortal,
@@ -273,8 +276,10 @@ test('serializeState and deserializeState preserve progress accurately across re
   const state = createGameState({ seed: 'persist-check-9', mode: 'explorer', caveStyle: 'drift' });
   state.day = 3;
   state.timeOfDay = 0.62;
-  state.player.x = 512.5;
-  state.player.y = 640.25;
+  const testPx = (state.world.spawn.tx + 2) * OW_TILE + 12.5;
+  const testPy = (state.world.spawn.ty - 1) * OW_TILE + 8.25;
+  state.player.x = testPx;
+  state.player.y = testPy;
   state.inventory.wood = 19;
   state.inventory.moss = 11;
   state.gear.lantern = true;
@@ -285,7 +290,8 @@ test('serializeState and deserializeState preserve progress accurately across re
 
   const serialized = serializeState(state);
   const parsed = JSON.parse(serialized);
-  assert.equal(typeof parsed.discoveredB64, 'string', 'Expected compact base64 fog-of-war bitset');
+  assert.equal(typeof parsed.islandDeltas[parsed.currentIslandId].discoveredB64, 'string', 'Expected compact base64 fog-of-war bitset inside active islandDelta');
+  assert.equal(parsed.discoveredB64, undefined, 'Expected duplicate top-level discoveredB64 to be omitted in new saves');
   assert.equal(parsed.discoveredArr, undefined, 'Expected legacy discoveredArr to be omitted in new saves');
   assert.equal(parsed.worldSize, state.world.size);
 
@@ -296,8 +302,8 @@ test('serializeState and deserializeState preserve progress accurately across re
   assert.equal(restored.caveStyle, 'drift');
   assert.equal(restored.day, 3);
   assert.equal(restored.timeOfDay, 0.62);
-  assert.equal(restored.player.x, 512.5);
-  assert.equal(restored.player.y, 640.25);
+  assert.equal(restored.player.x, testPx);
+  assert.equal(restored.player.y, testPy);
   assert.equal(restored.inventory.wood, 19);
   assert.equal(restored.inventory.moss, 11);
   assert.equal(restored.gear.lantern, true);
@@ -460,6 +466,94 @@ test('climate survival mechanics differentiate hot, cold, oasis, and hot spring 
   const dunes = runTile(BIOME.DUNES, 80, 80);
   const oasis = runTile(BIOME.OASIS, 80, 80);
   assert.ok(dunes.energy < oasis.energy, `Expected daytime Dunes (${dunes.energy}) to drain energy faster than Oasis (${oasis.energy})`);
+});
+
+test('non-instant cave fade transitions emit enter_dungeon and exit_dungeon events', () => {
+  const state = createGameState({ seed: 'fade-event-test' });
+  const ent = state.world.entrances.find((e) => e.tier === 1);
+  state.player.x = (ent.tx + 0.5) * OW_TILE;
+  state.player.y = (ent.ty + 0.5) * OW_TILE;
+  const triggerEvs = [];
+  const res = triggerAction(state, triggerEvs, { instantTransition: false });
+  assert.equal(res.ok, true);
+  assert.equal(res.action, 'enter_dungeon');
+  assert.equal(state.transition.active, true);
+
+  let enterEvents = [];
+  for (let i = 0; i < 60; i++) {
+    const evs = stepGame(state, 1 / 60, {});
+    if (evs.length) enterEvents.push(...evs);
+    if (!state.transition.active) break;
+  }
+  assert.equal(state.scene, 'dungeon');
+  assert.ok(enterEvents.some((e) => e.type === 'enter_dungeon'), 'Expected enter_dungeon emitted during fade transition');
+
+  // Position player at bottom exit portal with relic collected
+  const cave = state.activeDungeon;
+  cave.relicCollected = true;
+  cave.player.nearPortal = true;
+  const exitRes = triggerAction(state, [], { instantTransition: false });
+  assert.equal(exitRes.ok, true);
+  assert.equal(exitRes.action, 'exit_dungeon');
+
+  let exitEvents = [];
+  for (let i = 0; i < 60; i++) {
+    const evs = stepGame(state, 1 / 60, {});
+    if (evs.length) exitEvents.push(...evs);
+    if (!state.transition.active) break;
+  }
+  assert.equal(state.scene, 'overworld');
+  assert.ok(exitEvents.some((e) => e.type === 'exit_dungeon'), 'Expected exit_dungeon emitted during fade transition');
+});
+
+test('upgradeHearth requires a Hearth on the current island', () => {
+  const state = createGameState({ seed: 'hearth-island-guard' });
+  state.inventory[RESOURCE.WOOD] = 50;
+  state.inventory[RESOURCE.STONE] = 50;
+  state.inventory[RESOURCE.AMBER_SHARD] = 5;
+  state.unlockedIslands.add('amber_atoll');
+
+  travelToIsland(state, 'amber_atoll', [], { instantTransition: true });
+  assert.equal(state.currentIslandId, 'amber_atoll');
+  const blocked = upgradeHearth(state, []);
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.reason, 'no_hearth_on_island');
+  assert.equal(state.hearthLevel, 1);
+
+  travelToIsland(state, 'hearth_isle', [], { instantTransition: true });
+  assert.equal(state.currentIslandId, 'hearth_isle');
+  const ok = upgradeHearth(state, []);
+  assert.equal(ok.ok, true);
+  assert.equal(state.hearthLevel, 2);
+});
+
+test('deserializeState sanitizes bad values, snaps unpassable coords, and locks nearby cave entrance', () => {
+  const state = createGameState({ seed: 'sanitize-save-1' });
+  const ent = state.world.entrances[0];
+  const raw = JSON.parse(serializeState(state));
+  raw.inventory.wood = -9;
+  raw.inventory.stone = 'bad';
+  raw.inventory.berry = 7;
+  raw.inventory.unknown_item = 999;
+  raw.gear.lantern = 1;
+  raw.gear.unknown_gear = true;
+  // Out-of-bounds player should snap safely to spawn
+  raw.player = { x: -500, y: 99999 };
+  const sanitized = deserializeState(JSON.stringify(raw));
+  assert.equal(sanitized.inventory.wood, state.inventory.wood, 'negative inventory should be ignored');
+  assert.equal(sanitized.inventory.stone, state.inventory.stone, 'NaN inventory should be ignored');
+  assert.equal(sanitized.inventory.berry, 7);
+  assert.equal(sanitized.inventory.unknown_item, undefined);
+  assert.equal(sanitized.gear.lantern, true);
+  assert.equal(sanitized.gear.unknown_gear, undefined);
+  assert.equal(sanitized.player.x, (sanitized.world.spawn.tx + 0.5) * OW_TILE);
+  assert.equal(sanitized.player.y, (sanitized.world.spawn.ty + 1.2) * OW_TILE);
+
+  // Restoring right on top of a cave entrance should engage autoExitLock
+  raw.player = { x: (ent.tx + 0.5) * OW_TILE, y: (ent.ty + 0.5) * OW_TILE };
+  const nearCave = deserializeState(JSON.stringify(raw));
+  assert.ok(nearCave.player.autoExitLock, 'Expected autoExitLock when restored near entrance');
+  assert.equal(nearCave.player.autoExitLock.entranceId, ent.id);
 });
 
 console.log(`\nAll ${passed} cave tests passed!`);

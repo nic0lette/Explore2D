@@ -5,10 +5,11 @@ import {
   OW_TILE,
   RESOURCE,
   RESOURCE_META,
+  STRUCTURE,
   TIER_INFO,
   WEATHER_TYPES
 } from './src/core/constants.js';
-import { RECIPES, canAfford, getNextHearthUpgrade } from './src/core/recipes.js';
+import { RECIPES, RECIPE_BY_ID, canAfford, getNextHearthUpgrade } from './src/core/recipes.js';
 import { makeSeedString } from './src/core/prng.js';
 import {
   createGameState,
@@ -37,6 +38,7 @@ import {
 
 const SAVE_KEY = 'explore2d_save_v1';
 const CONTROLS_KEY = 'explore2d_controls_v1';
+const MUTE_KEY = 'explore2d_muted_v1';
 
 // DOM references
 const canvas = document.getElementById('game-canvas');
@@ -165,11 +167,24 @@ const victoryStats = document.getElementById('victory-stats');
 const btnVictoryContinue = document.getElementById('btn-victory-continue');
 const btnVictoryNew = document.getElementById('btn-victory-new');
 
+const confirmModal = document.getElementById('confirm-modal');
+const confirmTitle = document.getElementById('confirm-title');
+const confirmBody = document.getElementById('confirm-body');
+const btnConfirmOk = document.getElementById('btn-confirm-ok');
+const btnConfirmCancel = document.getElementById('btn-confirm-cancel');
+let pendingConfirmAction = null;
+
 // Engine subsystems
 const particles = createParticleSystem();
 const owRenderer = createOverworldRenderer();
 const driftRenderer = createDriftRenderer();
 const audio = createAudio();
+try {
+  const savedMuted = localStorage.getItem(MUTE_KEY) === '1';
+  audio.setMuted(savedMuted);
+  iconSoundOn.classList.toggle('hidden', savedMuted);
+  iconSoundOff.classList.toggle('hidden', !savedMuted);
+} catch {}
 function loadTouchConfig() {
   try {
     const raw = localStorage.getItem(CONTROLS_KEY);
@@ -348,7 +363,8 @@ function anyModalOpen() {
     !craftSheet.classList.contains('hidden') ||
     !mapModal.classList.contains('hidden') ||
     !settingsModal.classList.contains('hidden') ||
-    !victoryModal.classList.contains('hidden')
+    !victoryModal.classList.contains('hidden') ||
+    !confirmModal.classList.contains('hidden')
   );
 }
 
@@ -357,7 +373,23 @@ function closeAllModals() {
   mapModal.classList.add('hidden');
   settingsModal.classList.add('hidden');
   victoryModal.classList.add('hidden');
+  confirmModal.classList.add('hidden');
+  pendingConfirmAction = null;
   state.paused = false;
+}
+
+function confirmOverwriteIfSaved(onProceed) {
+  const meta = readSavedMeta();
+  if (!meta) {
+    onProceed();
+    return;
+  }
+  closeAllModals();
+  pendingConfirmAction = onProceed;
+  confirmTitle.textContent = 'Start a New World?';
+  confirmBody.textContent = `Your current Day ${meta.day} (${meta.seed}) journey will be replaced.`;
+  confirmModal.classList.remove('hidden');
+  state.paused = true;
 }
 
 function enterGame(newState) {
@@ -394,15 +426,26 @@ function recomputeCaveInsets() {
   }
 }
 
-function getMasteryTotals() {
+function getIslandMasteryTotals() {
   let stars = 0;
-  const maxStars = (state.world?.entrances?.length || 0) * 3;
+  const entrances = state.world?.entrances || [];
+  const maxStars = entrances.length * 3;
+  if (state.caveMastery) {
+    for (const ent of entrances) {
+      stars += state.caveMastery[ent.id]?.stars || 0;
+    }
+  }
+  return { stars, maxStars };
+}
+
+function getGlobalMasteryStars() {
+  let stars = 0;
   if (state.caveMastery) {
     for (const m of Object.values(state.caveMastery)) {
       if (m && m.stars) stars += m.stars;
     }
   }
-  return { stars, maxStars };
+  return stars;
 }
 
 function formatStars(n) {
@@ -503,8 +546,7 @@ function handleEvents(events) {
       saveGame();
       if (ev.reward === RESOURCE.SUNSTONE && !state.victoryShown) {
         state.victoryShown = true;
-        const mt = getMasteryTotals();
-        victoryStats.textContent = `Day ${state.day} · ${state.clearedDungeons.size} Vaults · ★ ${mt.stars}/${mt.maxStars} · ${state.stats.rescues} Rescues`;
+        victoryStats.textContent = `Day ${state.day} · ${state.clearedDungeons.size} Vaults · ★ ${getGlobalMasteryStars()} · ${state.stats.rescues} Rescues`;
         setTimeout(() => {
           state.paused = true;
           victoryModal.classList.remove('hidden');
@@ -515,7 +557,8 @@ function handleEvents(events) {
       particles.emit(state.player.x, state.player.y, { count: 20, color: '#78f5e1', speed: 95, life: 0.6 });
       saveGame();
     } else if (ev.type === 'structure_placed') {
-      showToast(`Built ${ev.structureType.replace('_', ' ')}!`, 2.0);
+      const builtLabel = RECIPE_BY_ID[ev.structureType]?.name || ev.structureType.replace('_', ' ');
+      showToast(`Built ${builtLabel}!`, 2.0);
       particles.emit((ev.tx + 0.5) * OW_TILE, (ev.ty + 0.5) * OW_TILE, { count: 14, color: '#ffd27a', speed: 72, life: 0.5 });
       saveGame();
     } else if (ev.type === 'rescue') {
@@ -569,6 +612,7 @@ function renderCraftList() {
   // Hearth Upgrade Card at top when upgrades remain
   const nextH = getNextHearthUpgrade(state);
   if (nextH) {
+    const hasHearthHere = state.world.structures.some((s) => s.type === STRUCTURE.HEARTH);
     const hItem = document.createElement('div');
     hItem.className = 'craft-item hearth-upgrade-card';
     const hInfo = document.createElement('div');
@@ -579,7 +623,7 @@ function renderCraftList() {
     hInfo.appendChild(hTitle);
     const hDesc = document.createElement('div');
     hDesc.className = 'craft-desc';
-    hDesc.textContent = nextH.desc;
+    hDesc.textContent = hasHearthHere ? nextH.desc : `${nextH.desc} (Return to Hearth Isle)`;
     hInfo.appendChild(hDesc);
     const hCosts = document.createElement('div');
     hCosts.className = 'craft-costs';
@@ -594,8 +638,8 @@ function renderCraftList() {
     const hBtn = document.createElement('button');
     hBtn.className = 'craft-btn';
     hBtn.type = 'button';
-    hBtn.textContent = 'Upgrade';
-    hBtn.disabled = !nextH.affordable || state.scene !== 'overworld';
+    hBtn.textContent = hasHearthHere ? 'Upgrade' : 'Hearth Isle';
+    hBtn.disabled = !hasHearthHere || !nextH.affordable || state.scene !== 'overworld';
     hBtn.addEventListener('click', () => {
       const evs = [];
       const res = upgradeHearth(state, evs);
@@ -677,8 +721,9 @@ function renderCraftList() {
 }
 
 function hasCraftableUpgrade() {
+  const hasHearthHere = state.world.structures.some((s) => s.type === STRUCTURE.HEARTH);
   const nextH = getNextHearthUpgrade(state);
-  if (nextH && nextH.affordable) return true;
+  if (hasHearthHere && nextH && nextH.affordable) return true;
   for (const r of RECIPES) {
     if (r.kind === 'gear' && !state.gear[r.id] && canAfford(state.inventory, r)) return true;
   }
@@ -843,7 +888,7 @@ function syncHud(force = false) {
   let nextActionLabel = '';
   if (state.placementMode) {
     placementBar.classList.remove('hidden');
-    const pText = `Place ${state.placementMode.replace('_', ' ')}`;
+    const pText = `Place ${RECIPE_BY_ID[state.placementMode]?.name || state.placementMode.replace('_', ' ')}`;
     if (force || pText !== hudCache.placementText) {
       hudCache.placementText = pText;
       placementText.textContent = pText;
@@ -973,12 +1018,16 @@ btnContinue.addEventListener('click', () => {
 
 btnPlayCozy.addEventListener('click', () => {
   audio.unlock();
-  enterGame(createGameState({ seed: seedInput.value.trim() || makeSeedString(), mode: 'cozy' }));
+  confirmOverwriteIfSaved(() => {
+    enterGame(createGameState({ seed: seedInput.value.trim() || makeSeedString(), mode: 'cozy' }));
+  });
 });
 
 btnPlayExplorer.addEventListener('click', () => {
   audio.unlock();
-  enterGame(createGameState({ seed: seedInput.value.trim() || makeSeedString(), mode: 'explorer' }));
+  confirmOverwriteIfSaved(() => {
+    enterGame(createGameState({ seed: seedInput.value.trim() || makeSeedString(), mode: 'explorer' }));
+  });
 });
 
 let lastEatTouchMs = 0;
@@ -1074,7 +1123,7 @@ const openMap = () => {
     if (mapTitle) mapTitle.textContent = state.world.islandName || 'World Map';
     renderSeaChart();
     renderWorldMap(bigMapCtx, bigMapCanvas.width, state, true);
-    const mt = getMasteryTotals();
+    const mt = getIslandMasteryTotals();
     const islandCleared = state.world.entrances.filter((e) => state.clearedDungeons.has(e.id)).length;
     const shrineTotal = state.world.shrines?.length || 0;
     const shrineDone = (state.world.shrines || []).filter((sh) => sh.solved).length;
@@ -1193,10 +1242,12 @@ btnCopySeed.addEventListener('click', async () => {
 });
 
 btnNewWorld.addEventListener('click', () => {
-  const nextSeed = makeSeedString();
-  seedInput.value = nextSeed;
-  enterGame(createGameState({ seed: nextSeed, mode: state.mode }));
-  showToast(`New world: ${nextSeed}`);
+  confirmOverwriteIfSaved(() => {
+    const nextSeed = makeSeedString();
+    seedInput.value = nextSeed;
+    enterGame(createGameState({ seed: nextSeed, mode: state.mode }));
+    showToast(`New world: ${nextSeed}`);
+  });
 });
 
 btnLeaveDungeon.addEventListener('click', () => {
@@ -1226,17 +1277,29 @@ btnMute.addEventListener('click', () => {
   const muted = audio.toggleMute();
   iconSoundOn.classList.toggle('hidden', muted);
   iconSoundOff.classList.toggle('hidden', !muted);
+  try {
+    localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
+  } catch {}
 });
 
 btnVictoryContinue.addEventListener('click', closeAllModals);
 btnVictoryNew.addEventListener('click', () => {
-  const nextSeed = makeSeedString();
-  seedInput.value = nextSeed;
-  enterGame(createGameState({ seed: nextSeed, mode: state.mode }));
+  confirmOverwriteIfSaved(() => {
+    const nextSeed = makeSeedString();
+    seedInput.value = nextSeed;
+    enterGame(createGameState({ seed: nextSeed, mode: state.mode }));
+  });
 });
 
+btnConfirmOk.addEventListener('click', () => {
+  const act = pendingConfirmAction;
+  closeAllModals();
+  if (act) act();
+});
+btnConfirmCancel.addEventListener('click', closeAllModals);
+
 // Close modals on backdrop tap
-for (const backdrop of [craftSheet, mapModal, settingsModal]) {
+for (const backdrop of [craftSheet, mapModal, settingsModal, confirmModal]) {
   backdrop.addEventListener('click', (e) => {
     if (e.target === backdrop) closeAllModals();
   });
@@ -1317,27 +1380,32 @@ function frame(nowMs) {
     if (toastTimer <= 0) toastEl.classList.add('hidden');
   }
 
-  if (!isTitle) {
-    const inp = anyModalOpen()
-      ? { moveX: 0, moveY: 0, jumpHeld: false, jumpPressed: false, jumpReleased: false, pulseHeld: false, pulsePressed: false, actionPressed: false }
-      : inputMgr.readInput();
-
-    if (inp.actionPressed && !anyModalOpen() && !state.transition.active) {
-      const evs = [];
-      triggerAction(state, evs);
-      handleEvents(evs);
-    }
-
+  if (isTitle) {
+    inputMgr.clearQueued();
+  } else if (anyModalOpen()) {
+    inputMgr.clearQueued();
+    accumulator = 0;
+  } else {
     accumulator += rawDt;
-    while (accumulator >= DG_PHYS.FIXED_DT) {
-      const evs = stepGame(state, DG_PHYS.FIXED_DT, inp);
-      inp.jumpPressed = false;
-      inp.jumpReleased = false;
-      inp.pulsePressed = false;
-      if (evs.length > 0) handleEvents(evs);
-      accumulator -= DG_PHYS.FIXED_DT;
+    if (accumulator >= DG_PHYS.FIXED_DT) {
+      const inp = inputMgr.readInput();
+      if (inp.actionPressed && !state.transition.active) {
+        const evs = [];
+        triggerAction(state, evs);
+        handleEvents(evs);
+      }
+      while (accumulator >= DG_PHYS.FIXED_DT) {
+        const evs = stepGame(state, DG_PHYS.FIXED_DT, inp);
+        inp.jumpPressed = false;
+        inp.jumpReleased = false;
+        inp.pulsePressed = false;
+        if (evs.length > 0) handleEvents(evs);
+        accumulator -= DG_PHYS.FIXED_DT;
+      }
     }
+  }
 
+  if (!isTitle) {
     inputMgr.syncDashVisuals();
 
     saveTimer += rawDt;

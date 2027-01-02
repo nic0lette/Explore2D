@@ -91,6 +91,8 @@ export function createOverworldRenderer() {
   let camX = 0;
   let camY = 0;
   let camInit = false;
+  let lastT = null;
+  let lastIslandId = null;
   const drawList = []; // reused flat array sorted by y
   const drawPool = []; // reusable entry objects (zero per-frame allocations)
   let drawPoolCount = 0;
@@ -718,13 +720,17 @@ export function createOverworldRenderer() {
     const targetX = isTitle ? (world.spawn.tx + 0.5) * OW_TILE + Math.sin(t * 0.22) * 90 : state.player.x;
     const targetY = isTitle ? (world.spawn.ty + 0.5) * OW_TILE + Math.cos(t * 0.18) * 65 : state.player.y;
 
-    if (!camInit || Math.hypot(targetX - camX, targetY - camY) > 360) {
+    const dt = lastT === null ? 1 / 60 : Math.min(0.05, Math.max(0, t - lastT));
+    lastT = t;
+    if (!camInit || lastIslandId !== world.islandId || Math.hypot(targetX - camX, targetY - camY) > 360) {
       camX = targetX;
       camY = targetY;
       camInit = true;
+      lastIslandId = world.islandId;
     } else {
-      camX += (targetX - camX) * 0.14;
-      camY += (targetY - camY) * 0.14;
+      const alpha = 1 - Math.exp(-9.0 * dt);
+      camX += (targetX - camX) * alpha;
+      camY += (targetY - camY) * alpha;
     }
 
     const halfW = width / 2;

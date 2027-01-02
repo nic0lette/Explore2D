@@ -17,6 +17,7 @@ import { tileIndex } from './worldGen.js';
 import { generateIsland, ISLAND_DEFS } from './islands.js';
 import {
   stepOverworld,
+  canStandAtWorldPos,
   findNearestInteractable,
   getPlacementTile,
   isNearLitFire,
@@ -172,6 +173,7 @@ export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy', size, 
       dashes: 0
     },
     transition: { active: false, phase: 'idle', alpha: 0, onMid: null },
+    nextEntityId: 1,
     paused: false
   };
 
@@ -182,6 +184,7 @@ export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy', size, 
 function snapshotIslandDelta(world) {
   const placedStructures = world.structures.filter((s) => s.id !== 'hearth-spawn');
   return {
+    size: world.size,
     placedStructures,
     bridgeTiles: Array.from(world.bridgeTiles),
     droppedSatchels: world.droppedSatchels,
@@ -263,8 +266,9 @@ function executeIslandTravel(state, targetIslandId, events = []) {
   if (!state.islandDeltas) state.islandDeltas = {};
   state.islandDeltas[prevIslandId] = snapshotIslandDelta(state.world);
 
-  const nextWorld = generateIsland(state.seed, targetIslandId);
-  applyIslandDelta(state, nextWorld, state.islandDeltas[targetIslandId]);
+  const targetDelta = state.islandDeltas[targetIslandId];
+  const nextWorld = generateIsland(state.seed, targetIslandId, targetDelta?.size ? { size: targetDelta.size } : undefined);
+  applyIslandDelta(state, nextWorld, targetDelta);
 
   const entryPortal =
     (nextWorld.portals || []).find((p) => p.targetIslandId === prevIslandId) ||
@@ -373,7 +377,7 @@ export function triggerAction(state, events = [], { instantTransition = false } 
       if (instantTransition) {
         exitDungeonInstant(state, events);
       } else {
-        startTransition(state, () => exitDungeonInstant(state, events));
+        startTransition(state, (midEvents) => exitDungeonInstant(state, midEvents || events));
       }
       return { ok: true, action: 'exit_dungeon' };
     }
@@ -408,7 +412,7 @@ export function triggerAction(state, events = [], { instantTransition = false } 
     if (instantTransition) {
       enterDungeonInstant(state, inter.target, events);
     } else {
-      startTransition(state, () => enterDungeonInstant(state, inter.target, events));
+      startTransition(state, (midEvents) => enterDungeonInstant(state, inter.target, midEvents || events));
     }
     return { ok: true, action: 'enter_dungeon', entrance: inter.target };
   }
@@ -470,13 +474,15 @@ export function triggerAction(state, events = [], { instantTransition = false } 
 }
 
 export function upgradeHearth(state, events = []) {
+  const hearth = state.world.structures.find((s) => s.type === STRUCTURE.HEARTH);
+  if (!hearth) return { ok: false, reason: 'no_hearth_on_island' };
   const next = getNextHearthUpgrade(state);
   if (!next) return { ok: false, reason: 'max_level' };
   if (!next.affordable) return { ok: false, reason: 'missing_resources' };
   spendCost(state.inventory, next.cost);
   state.hearthLevel = next.level;
   state.stats.crafted += 1;
-  revealFog(state.world, state.world.spawn.tx, state.world.spawn.ty, Math.round(next.aura + 5));
+  revealFog(state.world, hearth.tx, hearth.ty, Math.round(next.aura + 5));
   if (next.level >= 2) {
     state.buffs.hearthBlessing = Math.max(state.buffs.hearthBlessing || 0, 60);
   }
@@ -484,8 +490,8 @@ export function upgradeHearth(state, events = []) {
     type: 'hearth_upgrade',
     level: next.level,
     name: next.name,
-    x: (state.world.spawn.tx + 0.5) * OW_TILE,
-    y: (state.world.spawn.ty + 0.5) * OW_TILE
+    x: (hearth.tx + 0.5) * OW_TILE,
+    y: (hearth.ty + 0.5) * OW_TILE
   });
   return { ok: true, level: next.level, name: next.name };
 }
@@ -565,8 +571,9 @@ export function placeStructure(state, structureType, events = []) {
     return { ok: true, tx: spot.tx, ty: spot.ty };
   }
 
+  const entId = (state.nextEntityId = (state.nextEntityId || 1) + 1);
   const st = {
-    id: `${structureType}-${state.world.structures.length + 1}`,
+    id: `${structureType}-${entId}`,
     type: structureType,
     tx: spot.tx,
     ty: spot.ty,
@@ -662,10 +669,7 @@ export function serializeState(state) {
     inventory: state.inventory,
     gear: state.gear,
     clearedDungeons: Array.from(state.clearedDungeons),
-    placedStructures: curDelta.placedStructures,
-    bridgeTiles: curDelta.bridgeTiles,
-    droppedSatchels: curDelta.droppedSatchels,
-    discoveredB64: curDelta.discoveredB64,
+    nextEntityId: state.nextEntityId || 1,
     stats: state.stats
   });
 }
@@ -703,17 +707,20 @@ export function deserializeState(rawJson) {
         flowElixir: Number(data.buffs.flowElixir) || 0
       };
     }
-    if (data.player) {
-      state.player.x = data.player.x;
-      state.player.y = data.player.y;
-      state.player.lastTx = data.player.lastTx ?? Math.floor(data.player.x / OW_TILE);
-      state.player.lastTy = data.player.lastTy ?? Math.floor(data.player.y / OW_TILE);
+    if (data.inventory && typeof data.inventory === 'object') {
+      for (const k of Object.keys(state.inventory)) {
+        const val = Number(data.inventory[k]);
+        if (Number.isFinite(val) && val >= 0) {
+          state.inventory[k] = val;
+        }
+      }
     }
-    if (data.inventory) {
-      state.inventory = { ...state.inventory, ...data.inventory };
-    }
-    if (data.gear) {
-      state.gear = { ...state.gear, ...data.gear };
+    if (data.gear && typeof data.gear === 'object') {
+      for (const k of Object.keys(state.gear)) {
+        if (k in data.gear) {
+          state.gear[k] = Boolean(data.gear[k]);
+        }
+      }
     }
     if (Array.isArray(data.clearedDungeons)) {
       state.clearedDungeons = new Set(data.clearedDungeons);
@@ -726,6 +733,66 @@ export function deserializeState(rawJson) {
       discoveredArr: data.discoveredArr
     };
     applyIslandDelta(state, state.world, delta);
+
+    let maxEntityNum = 0;
+    const scanIds = (items) => {
+      if (!Array.isArray(items)) return;
+      for (const item of items) {
+        if (!item || typeof item.id !== 'string') continue;
+        const m = item.id.match(/-(\d+)$/);
+        if (m) maxEntityNum = Math.max(maxEntityNum, Number(m[1]));
+      }
+    };
+    scanIds(state.world.structures);
+    scanIds(state.world.droppedSatchels);
+    for (const d of Object.values(state.islandDeltas)) {
+      if (d && typeof d === 'object') {
+        scanIds(d.placedStructures);
+        scanIds(d.droppedSatchels);
+      }
+    }
+    const savedNextId = Number(data.nextEntityId);
+    state.nextEntityId = Number.isFinite(savedNextId) && savedNextId > maxEntityNum
+      ? Math.floor(savedNextId)
+      : maxEntityNum + 1;
+
+    const minPos = OW_TILE;
+    const maxPos = (state.world.size - 1) * OW_TILE;
+    const px = Number(data.player?.x);
+    const py = Number(data.player?.y);
+    if (
+      Number.isFinite(px) &&
+      Number.isFinite(py) &&
+      px >= minPos &&
+      px <= maxPos &&
+      py >= minPos &&
+      py <= maxPos &&
+      canStandAtWorldPos(state.world, px, py, OW_PLAYER.RADIUS, state.gear)
+    ) {
+      state.player.x = px;
+      state.player.y = py;
+      state.player.lastTx = Number.isFinite(Number(data.player?.lastTx)) ? Number(data.player.lastTx) : Math.floor(px / OW_TILE);
+      state.player.lastTy = Number.isFinite(Number(data.player?.lastTy)) ? Number(data.player.lastTy) : Math.floor(py / OW_TILE);
+    } else {
+      state.player.x = (state.world.spawn.tx + 0.5) * OW_TILE;
+      state.player.y = (state.world.spawn.ty + 1.2) * OW_TILE;
+      state.player.lastTx = state.world.spawn.tx;
+      state.player.lastTy = state.world.spawn.ty;
+    }
+
+    const nearEnt = state.world.entrances.find((e) => {
+      const ex = (e.tx + 0.5) * OW_TILE;
+      const ey = (e.ty + 0.5) * OW_TILE;
+      return Math.hypot(state.player.x - ex, state.player.y - ey) < OW_PLAYER.REENTER_CLEAR_DIST;
+    });
+    if (nearEnt) {
+      state.player.autoExitLock = {
+        entranceId: nearEnt.id,
+        x: (nearEnt.tx + 0.5) * OW_TILE,
+        y: (nearEnt.ty + 0.5) * OW_TILE
+      };
+    }
+
     if (data.stats) {
       state.stats = { ...state.stats, ...data.stats };
     }

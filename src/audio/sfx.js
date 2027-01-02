@@ -211,6 +211,10 @@ export function createAudio() {
     play,
     unlock: ensureCtx,
     isMuted: () => muted,
+    setMuted: (val) => {
+      muted = Boolean(val);
+      return muted;
+    },
     toggleMute: () => {
       muted = !muted;
       return muted;
