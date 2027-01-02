@@ -1,6 +1,6 @@
 import {
   BIOME_NAMES,
-  DG_PHYS,
+  FIXED_DT,
   OW_PLAYER,
   OW_TILE,
   RESOURCE,
@@ -1387,20 +1387,20 @@ function frame(nowMs) {
     accumulator = 0;
   } else {
     accumulator += rawDt;
-    if (accumulator >= DG_PHYS.FIXED_DT) {
+    if (accumulator >= FIXED_DT) {
       const inp = inputMgr.readInput();
       if (inp.actionPressed && !state.transition.active) {
         const evs = [];
         triggerAction(state, evs);
         handleEvents(evs);
       }
-      while (accumulator >= DG_PHYS.FIXED_DT) {
-        const evs = stepGame(state, DG_PHYS.FIXED_DT, inp);
+      while (accumulator >= FIXED_DT) {
+        const evs = stepGame(state, FIXED_DT, inp);
         inp.jumpPressed = false;
         inp.jumpReleased = false;
         inp.pulsePressed = false;
         if (evs.length > 0) handleEvents(evs);
-        accumulator -= DG_PHYS.FIXED_DT;
+        accumulator -= FIXED_DT;
       }
     }
   }

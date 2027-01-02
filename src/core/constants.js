@@ -209,7 +209,6 @@ export const SURVIVAL = {
   ENERGY_DRAIN_MOVE: 0.08,
   ENERGY_DRAIN_DUNGEON: 0.11,
   ENERGY_REGEN_FIRE: 9.0,
-  HAZARD_ENERGY_PENALTY: 10,
   BERRY_ENERGY: 18,
   BERRY_WARMTH: 10,
   WARM_TREAT_ENERGY: 45,
@@ -219,60 +218,8 @@ export const SURVIVAL = {
   RESOURCE_REGROW_SEC: 85
 };
 
-// Side-scrolling dungeon tile types
-export const DG_TILE = 32;
-
-export const DT = {
-  EMPTY: 0,
-  SOLID: 1,
-  SEMISOLID: 2,
-  CRUMBLE: 3,
-  BOUNCE: 4,
-  THORN: 5,
-  UPDRAFT: 6,
-  GATE: 7,
-  SWITCH: 8,
-  CHECKPOINT: 9,
-  SHIMMER: 10,
-  CLIMB_WALL: 11,
-  EXIT_PORTAL: 12,
-  RELIC_PEDESTAL: 13
-};
-
-// Side-scrolling dungeon physics (shared identically by browser sim, solver, and Node tests)
-export const DG_PHYS = {
-  PLAYER_W: 18,
-  PLAYER_H: 24,
-  MAX_RUN: 185,
-  GROUND_ACCEL: 1650,
-  GROUND_DECEL: 1950,
-  AIR_ACCEL: 1150,
-  AIR_DECEL: 420,
-  GRAVITY_UP: 920,
-  GRAVITY_DOWN: 1280,
-  MAX_FALL: 520,
-  JUMP_VEL: -365,
-  JUMP_CUT: 0.48,
-  DOUBLE_JUMP_VEL: -335,
-  COYOTE_TIME: 0.12,
-  JUMP_BUFFER: 0.14,
-  LEDGE_MANTLE_PX: 10,
-  CORNER_NUDGE_PX: 5,
-  WALL_SLIDE_MAX: 65,
-  WALL_JUMP_VX: 210,
-  WALL_JUMP_VY: -345,
-  WALL_JUMP_LOCK: 0.11,
-  GLIDE_FALL_MAX: 55,
-  GLIDE_RUN_MULT: 1.08,
-  UPDRAFT_VY: -215,
-  UPDRAFT_ACCEL: 980,
-  BOUNCE_VY: -515,
-  BOUNCE_BOOST_VY: -565,
-  CRUMBLE_TIME: 0.55,
-  CRUMBLE_RESPAWN: 2.4,
-  RESPAWN_INVULN: 0.9,
-  FIXED_DT: 1 / 60
-};
+// Fixed simulation timestep shared by browser runtime and headless tests
+export const FIXED_DT = 1 / 60;
 
 export const TIER_INFO = {
   1: {
@@ -281,8 +228,7 @@ export const TIER_INFO = {
     rewardCount: 2,
     requiredGear: [],
     recommendedLabel: 'Starter Delve',
-    accent: '#f0a83f',
-    chambers: 4
+    accent: '#f0a83f'
   },
   2: {
     name: 'Dim Grotto',
@@ -290,8 +236,7 @@ export const TIER_INFO = {
     rewardCount: 2,
     requiredGear: ['lantern'],
     recommendedLabel: 'Lantern Recommended',
-    accent: '#42d1c1',
-    chambers: 5
+    accent: '#42d1c1'
   },
   3: {
     name: 'Echo Spire',
@@ -299,8 +244,7 @@ export const TIER_INFO = {
     rewardCount: 3,
     requiredGear: ['lantern', 'wall_gloves'],
     recommendedLabel: 'Wall Gloves Recommended',
-    accent: '#86c8ff',
-    chambers: 6
+    accent: '#86c8ff'
   },
   4: {
     name: 'Sky Vault',
@@ -308,7 +252,6 @@ export const TIER_INFO = {
     rewardCount: 1,
     requiredGear: ['lantern', 'wall_gloves', 'spring_boots', 'glider'],
     recommendedLabel: 'Full Gear Expedition',
-    accent: '#ffcf56',
-    chambers: 7
+    accent: '#ffcf56'
   }
 };

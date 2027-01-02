@@ -48,18 +48,6 @@ export function createAudio() {
       case 'pickup':
         tone(520 + Math.random() * 110, 0.11, 'triangle', 0.075, 760);
         break;
-      case 'dig_dirt':
-        tone(170 + Math.random() * 35, 0.075, 'triangle', 0.06, 115);
-        break;
-      case 'dig_stone':
-        tone(280 + Math.random() * 40, 0.09, 'sine', 0.065, 190);
-        break;
-      case 'dig_moss':
-        tone(440, 0.12, 'sine', 0.06, 620);
-        break;
-      case 'dig_crystal':
-        tone(659.25, 0.15, 'triangle', 0.075, 987.77);
-        break;
       case 'chime': {
         const idx = Math.max(0, Math.min(PENTATONIC.length - 1, (meta.combo || 1) - 1));
         tone(PENTATONIC[idx], 0.24, 'sine', 0.085);
@@ -71,29 +59,10 @@ export function createAudio() {
       case 'splash':
         tone(340, 0.1, 'sine', 0.045, 220);
         break;
-      case 'jump':
-        tone(250, 0.12, 'sine', 0.06, 440);
-        break;
-      case 'doublejump':
-        tone(340, 0.13, 'triangle', 0.07, 620);
-        break;
-      case 'walljump':
-        tone(290, 0.11, 'sine', 0.065, 510);
-        break;
-      case 'bounce':
-        tone(190, 0.24, 'sine', 0.11, 610);
-        break;
-      case 'crumble_start':
-        tone(150, 0.09, 'triangle', 0.04, 115);
-        break;
       case 'switch':
         tone(440, 0.18, 'triangle', 0.08);
         tone(554.37, 0.22, 'triangle', 0.07, null, 0.07);
         tone(659.25, 0.28, 'sine', 0.07, null, 0.14);
-        break;
-      case 'checkpoint':
-        tone(523.25, 0.18, 'sine', 0.07);
-        tone(659.25, 0.24, 'sine', 0.06, null, 0.08);
         break;
       case 'craft':
       case 'gear_crafted':
@@ -198,7 +167,6 @@ export function createAudio() {
         tone(240, 0.11, 'triangle', 0.055, 200);
         tone(190, 0.14, 'triangle', 0.05, 165, 0.09);
         break;
-      case 'hazard_respawn':
       case 'rescue':
         tone(280, 0.25, 'sine', 0.06, 170);
         break;

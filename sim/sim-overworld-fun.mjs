@@ -4,9 +4,9 @@
  */
 
 import assert from 'node:assert/strict';
-import { OW_TILE, RESOURCE, STRUCTURE, SURVIVAL, WEATHER_TYPES } from '../src/core/constants.js';
+import { BIOME, OW_TILE, RESOURCE, STRUCTURE, SURVIVAL, WEATHER_TYPES } from '../src/core/constants.js';
 import { createGameState, stepGame, triggerAction, upgradeHearth, craftRecipe } from '../src/core/gameState.js';
-import { tileIndex } from '../src/core/worldGen.js';
+import { tileIndex, isPassableOverworld } from '../src/core/worldGen.js';
 
 const NUM_SEEDS = 20;
 const DT = 0.1;
@@ -34,8 +34,7 @@ function nextBfsStepPx(state, targetTx, targetTy) {
       if (nx < 0 || ny < 0 || nx >= w || ny >= w) continue;
       const ni = ny * w + nx;
       if (parent[ni] !== -1) continue;
-      const b = state.world.tiles[ni];
-      const pass = state.world.bridgeTiles.has(ni) || b === 2 || b === 3 || b === 4 || b === 5 || (b === 6 && state.gear.wall_gloves) || (b === 7 && state.gear.glider);
+      const pass = isPassableOverworld(state.world.tiles[ni], state.world.bridgeTiles.has(ni), state.gear);
       if (!pass && ni !== goal) continue;
       parent[ni] = cur;
       queue.push(ni);
@@ -58,8 +57,8 @@ function runForageSim(seed, useDash) {
     let best = null, bestD = Infinity;
     for (const n of state.world.nodes) {
       if (n.depleted || ignored.has(n.id)) continue;
-      const b = state.world.tiles[tileIndex(n.tx, n.ty)];
-      if (b !== 2 && b !== 3) continue;
+      const b = state.world.tiles[tileIndex(n.tx, n.ty, state.world.size)];
+      if (b !== BIOME.MEADOW && b !== BIOME.GROVE) continue;
       const d = Math.hypot((n.tx + 0.5) * OW_TILE - state.player.x, (n.ty + 0.5) * OW_TILE - state.player.y);
       if (d < bestD) { bestD = d; best = n; }
     }

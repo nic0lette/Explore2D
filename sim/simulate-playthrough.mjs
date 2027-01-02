@@ -5,8 +5,9 @@
  * and crafting every piece of Metroidvania gear to measure pacing & balance.
  */
 
-import { OW_TILE, RESOURCE, STRUCTURE, SURVIVAL } from '../src/core/constants.js';
+import { BIOME, OW_TILE, RESOURCE, STRUCTURE, SURVIVAL } from '../src/core/constants.js';
 import { RECIPES, RECIPE_BY_ID, canAfford } from '../src/core/recipes.js';
+import { isPassableOverworld } from '../src/core/worldGen.js';
 import {
   createGameState,
   stepGame,
@@ -77,9 +78,6 @@ function simulateRun(seed) {
   let minEnergy = state.energy;
   let campfireBuilt = false;
   const ignoredNodes = new Set();
-  let stuckTicks = 0;
-  let steerSign = 1;
-  let lastTargetId = null;
   let maxSteps = 22000; // ~73 minutes simulated cap
 
   function record(key) {
@@ -95,8 +93,8 @@ function simulateRun(seed) {
       if (n.depleted || ignoredNodes.has(n.id)) continue;
       if (!types.includes(n.type)) continue;
       const b = state.world.tiles[n.ty * state.world.size + n.tx];
-      if (!state.gear.glider && b === 5) continue; // BIOME.DRIFT_ISLES
-      if (!state.gear.wall_gloves && b === 4) continue; // BIOME.HIGHLANDS
+      if (!state.gear.glider && b === BIOME.DRIFT_ISLES) continue;
+      if (!state.gear.wall_gloves && b === BIOME.HIGHLANDS) continue;
       const d = Math.hypot((n.tx + 0.5) * OW_TILE - state.player.x, (n.ty + 0.5) * OW_TILE - state.player.y);
       if (d < bestD) {
         bestD = d;
@@ -198,12 +196,7 @@ function simulateRun(seed) {
         if (nx < 0 || ny < 0 || nx >= w || ny >= w) continue;
         const ni = ny * w + nx;
         if (parent[ni] !== -1) continue;
-        const b = state.world.tiles[ni];
-        const pass =
-          state.world.bridgeTiles.has(ni) ||
-          b === 2 || b === 3 || b === 4 || b === 5 ||
-          (b === 6 && state.gear.wall_gloves) ||
-          (b === 7 && state.gear.glider);
+        const pass = isPassableOverworld(state.world.tiles[ni], state.world.bridgeTiles.has(ni), state.gear);
         if (!pass && ni !== goal) continue;
         parent[ni] = cur;
         queue.push(ni);
@@ -266,7 +259,6 @@ function simulateRun(seed) {
       const dist = Math.hypot((node.tx + 0.5) * OW_TILE - state.player.x, (node.ty + 0.5) * OW_TILE - state.player.y);
       if (dist <= 38) {
         triggerAction(state, [], { instantTransition: true });
-        stuckTicks = 0;
         continue;
       }
       const nextPt = nextBfsStepPx(node.tx, node.ty);

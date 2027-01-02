@@ -5,7 +5,6 @@
 export function createParticleSystem() {
   const particles = [];
   const callouts = [];
-  const pulses = []; // energy conduits when a crystal switch unlocks a gate
 
   function emit(x, y, opts = {}) {
     const count = opts.count ?? 6;
@@ -50,10 +49,6 @@ export function createParticleSystem() {
     if (callouts.length > 24) callouts.shift();
   }
 
-  function addPulse(x0, y0, x1, y1, color = '#6ef2e1') {
-    pulses.push({ x0, y0, x1, y1, color, life: 0.65, maxLife: 0.65 });
-  }
-
   function update(dt) {
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
@@ -75,15 +70,6 @@ export function createParticleSystem() {
       if (c.life <= 0) {
         const last = callouts.pop();
         if (i < callouts.length) callouts[i] = last;
-      }
-    }
-
-    for (let i = pulses.length - 1; i >= 0; i--) {
-      const pl = pulses[i];
-      pl.life -= dt;
-      if (pl.life <= 0) {
-        const last = pulses.pop();
-        if (i < pulses.length) pulses[i] = last;
       }
     }
   }
@@ -114,26 +100,6 @@ export function createParticleSystem() {
       }
     }
 
-    for (const pl of pulses) {
-      const t = 1 - pl.life / pl.maxLife;
-      ctx.globalAlpha = Math.max(0, (1 - t) * 0.9);
-      ctx.strokeStyle = pl.color;
-      ctx.lineWidth = 3;
-      ctx.setLineDash([6, 6]);
-      ctx.beginPath();
-      ctx.moveTo(pl.x0, pl.y0);
-      ctx.lineTo(pl.x1, pl.y1);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      const px = pl.x0 + (pl.x1 - pl.x0) * t;
-      const py = pl.y0 + (pl.y1 - pl.y0) * t;
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(px, py, 5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '700 13px "Nunito", "Inter", system-ui, sans-serif';
@@ -151,8 +117,7 @@ export function createParticleSystem() {
   function clear() {
     particles.length = 0;
     callouts.length = 0;
-    pulses.length = 0;
   }
 
-  return { emit, addCallout, addPulse, update, render, clear };
+  return { emit, addCallout, update, render, clear };
 }

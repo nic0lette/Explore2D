@@ -15,9 +15,46 @@ const DRIFT_PALETTE = {
   4: { top: '#436987', mid: '#5f8aa3', bot: '#385469', wall: '#7896a3', island: '#9eb8b2', moss: '#c2e8a0', accent: '#ffd65c' }
 };
 
+function makeRadialSprite(pxSize, stops) {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = pxSize;
+  c.height = pxSize;
+  const gctx = c.getContext('2d');
+  const r = pxSize / 2;
+  const g = gctx.createRadialGradient(r, r, 0, r, r, r);
+  for (let i = 0; i < stops.length; i++) {
+    g.addColorStop(stops[i][0], stops[i][1]);
+  }
+  gctx.fillStyle = g;
+  gctx.fillRect(0, 0, pxSize, pxSize);
+  return c;
+}
+
 export function createDriftRenderer() {
   const lightCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
   const lightCtx = lightCanvas ? lightCanvas.getContext('2d') : null;
+  const lightMaskSprite = makeRadialSprite(64, [
+    [0, 'rgba(0,0,0,1)'],
+    [0.16, 'rgba(0,0,0,1)'],
+    [1, 'rgba(0,0,0,0)']
+  ]);
+  const haloSurgeSprite = makeRadialSprite(64, [
+    [0, 'rgba(255, 232, 128, 0.46)'],
+    [1, 'rgba(255, 232, 128, 0)']
+  ]);
+  const haloLanternSprite = makeRadialSprite(64, [
+    [0, 'rgba(110, 242, 224, 0.34)'],
+    [1, 'rgba(110, 242, 224, 0)']
+  ]);
+  const haloWarmSprite = makeRadialSprite(64, [
+    [0, 'rgba(255, 218, 128, 0.32)'],
+    [1, 'rgba(255, 218, 128, 0)']
+  ]);
+  let bgGrad = null;
+  let bgGradTier = -1;
+  let bgGradTop = -1;
+  let bgGradH = -1;
   let camX = 310;
   let camY = 120;
   let lastCaveId = null;
@@ -79,12 +116,17 @@ export function createDriftRenderer() {
     ctx.rect(0, topPad, width, playH);
     ctx.clip();
 
-    // 1. Atmospheric gradient backdrop
-    const bg = ctx.createLinearGradient(0, topPad, 0, topPad + playH);
-    bg.addColorStop(0, pal.top);
-    bg.addColorStop(0.55, pal.mid);
-    bg.addColorStop(1, pal.bot);
-    ctx.fillStyle = bg;
+    // 1. Atmospheric gradient backdrop (cached by tier + framed viewport bounds)
+    if (!bgGrad || bgGradTier !== cave.tier || bgGradTop !== topPad || bgGradH !== playH) {
+      bgGrad = ctx.createLinearGradient(0, topPad, 0, topPad + playH);
+      bgGrad.addColorStop(0, pal.top);
+      bgGrad.addColorStop(0.55, pal.mid);
+      bgGrad.addColorStop(1, pal.bot);
+      bgGradTier = cave.tier;
+      bgGradTop = topPad;
+      bgGradH = playH;
+    }
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, topPad, width, playH);
 
     // Lantern Surge subtle side speed lines
@@ -551,13 +593,18 @@ export function createDriftRenderer() {
 
     // 9. Floating lantern-explorer
     const haloRad = p.surgeActive ? (lantern ? 140 : 108) : (lantern ? 115 : 72);
-    const halo = ctx.createRadialGradient(p.x, p.y, 6, p.x, p.y, haloRad);
-    halo.addColorStop(0, p.surgeActive ? 'rgba(255, 232, 128, 0.46)' : lantern ? 'rgba(110, 242, 224, 0.34)' : 'rgba(255, 218, 128, 0.32)');
-    halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, haloRad, 0, Math.PI * 2);
-    ctx.fill();
+    const haloSprite = p.surgeActive ? haloSurgeSprite : lantern ? haloLanternSprite : haloWarmSprite;
+    if (haloSprite) {
+      ctx.drawImage(haloSprite, p.x - haloRad, p.y - haloRad, haloRad * 2, haloRad * 2);
+    } else {
+      const halo = ctx.createRadialGradient(p.x, p.y, 6, p.x, p.y, haloRad);
+      halo.addColorStop(0, p.surgeActive ? 'rgba(255, 232, 128, 0.46)' : lantern ? 'rgba(110, 242, 224, 0.34)' : 'rgba(255, 218, 128, 0.32)');
+      halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, haloRad, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.save();
     ctx.translate(p.x, p.y);
@@ -650,13 +697,17 @@ export function createDriftRenderer() {
         const sy = (wy * scale + offY) * ls;
         const sr = rad * scale * ls;
         if (sx < -sr || sy < -sr || sx > lw + sr || sy > lh + sr) return;
-        const g = lightCtx.createRadialGradient(sx, sy, sr * 0.16, sx, sy, sr);
-        g.addColorStop(0, 'rgba(0,0,0,1)');
-        g.addColorStop(1, 'rgba(0,0,0,0)');
-        lightCtx.fillStyle = g;
-        lightCtx.beginPath();
-        lightCtx.arc(sx, sy, sr, 0, Math.PI * 2);
-        lightCtx.fill();
+        if (lightMaskSprite) {
+          lightCtx.drawImage(lightMaskSprite, sx - sr, sy - sr, sr * 2, sr * 2);
+        } else {
+          const g = lightCtx.createRadialGradient(sx, sy, sr * 0.16, sx, sy, sr);
+          g.addColorStop(0, 'rgba(0,0,0,1)');
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          lightCtx.fillStyle = g;
+          lightCtx.beginPath();
+          lightCtx.arc(sx, sy, sr, 0, Math.PI * 2);
+          lightCtx.fill();
+        }
       };
 
       punch(p.x, p.y + (lantern ? 42 : 22), lantern ? 265 : 145);

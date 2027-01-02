@@ -57,10 +57,6 @@ function decodeBitsetBase64(b64, target) {
   }
 }
 
-export function normalizeCaveStyle() {
-  return 'drift';
-}
-
 export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy', size, islandId = 'hearth_isle' } = {}) {
   const world = generateIsland(seed, islandId, size ? { size } : undefined);
   const startX = (world.spawn.tx + 0.5) * OW_TILE;
@@ -157,7 +153,6 @@ export function createGameState({ seed = 'moss-meadow-24', mode = 'cozy', size, 
     clearedDungeons: new Set(),
     activeDungeon: null,
     activeEntrance: null,
-    dgPlayer: null,
     interactable: null,
     placementMode: null, // null | 'campfire' | 'bridge' | 'waystone' | 'wind_chime'
     stats: {
@@ -281,7 +276,6 @@ function executeIslandTravel(state, targetIslandId, events = []) {
   state.currentIslandId = targetIslandId;
   state.scene = 'overworld';
   state.activeDungeon = null;
-  state.dgPlayer = null;
   state.activeEntrance = null;
   state.placementMode = null;
   state.player.x = (spawnTx + 0.5) * OW_TILE;
@@ -337,7 +331,6 @@ export function enterDungeonInstant(state, entrance, events = []) {
     dg.player.flowTimer = 4.0;
     dg.player.peakCombo = Math.max(dg.player.peakCombo || 0, 3);
   }
-  state.dgPlayer = null;
   state.activeDungeon = dg;
   state.activeEntrance = entrance;
   state.scene = 'dungeon';
@@ -351,7 +344,6 @@ export function exitDungeonInstant(state, events = []) {
   const ent = state.activeEntrance;
   state.scene = 'overworld';
   state.activeDungeon = null;
-  state.dgPlayer = null;
   if (ent) {
     state.player.x = (ent.tx + 0.5) * OW_TILE;
     state.player.y = (ent.ty + 1.25) * OW_TILE;

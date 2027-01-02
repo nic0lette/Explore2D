@@ -6,8 +6,9 @@
   "description": "Mobile-first procedural peaceful survival prototype with top-down overworld and drifting lantern caverns",
   "scripts": {
     "start": "node server.js",
-    "test": "node sim/test-caves.mjs",
+    "test": "node sim/test-caves.mjs && node sim/test-input.mjs",
     "test:caves": "node sim/test-caves.mjs",
+    "test:input": "node sim/test-input.mjs",
     "sim:seeds": "node sim/verify-seeds.mjs",
     "sim:play": "node sim/simulate-playthrough.mjs",
     "sim:cave-fun": "node sim/sim-cave-fun.mjs",

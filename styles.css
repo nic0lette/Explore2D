@@ -183,7 +183,7 @@ button {
 }
 
 #dungeon-title {
-  font-family: "Fraunces", serif;
+  font-family: "Fraunces", Georgia, ui-serif, serif;
   font-size: 14px;
   font-weight: 700;
   color: var(--text-main);
@@ -611,7 +611,7 @@ button {
 }
 
 .title-card h1 {
-  font-family: "Fraunces", serif;
+  font-family: "Fraunces", Georgia, ui-serif, serif;
   font-size: 38px;
   line-height: 1.05;
   margin: 0 0 10px;
@@ -1199,49 +1199,6 @@ button {
   flex-direction: column;
   align-items: stretch;
   gap: 8px;
-}
-
-.cave-style-row {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  margin-bottom: 14px;
-  text-align: left;
-}
-
-.cave-style-label {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-muted);
-}
-
-.seg-group {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  background: rgba(0, 0, 0, 0.24);
-  padding: 4px;
-  border-radius: 13px;
-  border: 1px solid var(--panel-border);
-}
-
-.seg-btn {
-  padding: 8px 6px;
-  border-radius: 9px;
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  font-family: "Nunito", system-ui, sans-serif;
-  font-size: 11px;
-  font-weight: 800;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 120ms ease, color 120ms ease;
-}
-
-.seg-btn.active {
-  background: var(--amber);
-  color: #1f241c;
 }
 
 .setting-row code {

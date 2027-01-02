@@ -343,7 +343,7 @@ function generateAmberAtoll(worldSeed, opts = {}) {
     const f = s / 24;
     const bx = Math.round(oasisCenters[0].x + (oasisCenters[2].x - oasisCenters[0].x) * f + Math.sin(f * Math.PI) * -9);
     const by = Math.round(oasisCenters[0].y + (oasisCenters[2].y - oasisCenters[0].y) * f);
-    clearArea(tiles, size, bx, by, 2.1, f > 0.35 && f < 0.65 ? BIOME.DUNES : BIOME.DUNES);
+    clearArea(tiles, size, bx, by, 2.1, BIOME.DUNES);
   }
 
   // Arrival portal (SW crescent horn) & Dormant portal to Rime Crag (NE crescent horn)
