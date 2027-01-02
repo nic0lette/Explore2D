@@ -9,6 +9,7 @@ import {
   exitDungeonInstant,
   repairPortal,
   serializeState,
+  stepGame,
   travelToIsland,
   triggerAction,
   upgradeHearth
@@ -197,4 +198,40 @@ test('portal repair, craft error paths, and Hearth upgrade validation', () => {
   Object.assign(s.inventory, portal.cost);
   assert.equal(repairPortal(s, portal, []).ok, true);
   assert.equal(s.unlockedIslands.has('amber_atoll'), true);
+});
+
+test('stepGame handles input.actionPressed for NPC dialogue and lore POIs and ignores it when paused', () => {
+  const s = createGameState({ seed: 'action-press-1' });
+  const npc = s.world.npcs[0];
+  assert.ok(npc, 'expected Rowan NPC');
+  s.player.x = (npc.tx + 0.5) * OW_TILE;
+  s.player.y = (npc.ty + 0.5) * OW_TILE;
+
+  // Paused state must ignore actionPressed
+  s.paused = true;
+  const pausedEvs = stepGame(s, 1 / 60, { actionPressed: true });
+  assert.equal(
+    pausedEvs.some((e) => e.type === 'open_dialogue'),
+    false,
+    'stepGame must not trigger action while paused'
+  );
+
+  // Unpaused state must open dialogue with NPC
+  s.paused = false;
+  const npcEvs = stepGame(s, 1 / 60, { actionPressed: true });
+  assert.ok(
+    npcEvs.some((e) => e.type === 'open_dialogue' && e.sourceKind === 'npc' && e.sourceId === npc.id),
+    `Expected open_dialogue for ${npc.id}, got ${JSON.stringify(npcEvs)}`
+  );
+
+  // Lore inscription reading via actionPressed
+  const poi = s.world.lorePois[0];
+  assert.ok(poi, 'expected lore POI');
+  s.player.x = (poi.tx + 0.5) * OW_TILE;
+  s.player.y = (poi.ty + 0.5) * OW_TILE;
+  const loreEvs = stepGame(s, 1 / 60, { actionPressed: true });
+  assert.ok(
+    loreEvs.some((e) => e.type === 'open_dialogue' && e.sourceKind === 'lore' && e.sourceId === poi.id),
+    `Expected open_dialogue for ${poi.id}, got ${JSON.stringify(loreEvs)}`
+  );
 });

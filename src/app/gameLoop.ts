@@ -30,14 +30,15 @@ export function createGameLoop(opts: GameLoopOptions) {
       simTime += rawDt;
       accumulator += rawDt;
       let steps = 0;
-      while (accumulator >= FIXED_DT && steps < 4) {
+      while (accumulator >= FIXED_DT && steps < 4 && !opts.isPaused()) {
         opts.stepSim(FIXED_DT);
         accumulator -= FIXED_DT;
         steps++;
       }
-      if (steps >= 4) accumulator = 0;
-    } else if (inTitle) {
-      simTime += rawDt;
+      if (steps >= 4 || opts.isPaused()) accumulator = 0;
+    } else {
+      accumulator = 0;
+      if (inTitle) simTime += rawDt;
     }
 
     opts.tickTimers(rawDt, paused || inTitle);

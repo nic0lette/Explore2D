@@ -24,7 +24,15 @@ import {
   markJournalEntryRead as markJournalEntryReadCore,
   startDialogueSession
 } from '../core/storyEngine.ts';
-import type { GameEvent, GameMode, GameState, IslandId, SaveSlotId, TouchConfig } from '../core/types.ts';
+import type {
+  GameEvent,
+  GameMode,
+  GameState,
+  InputSnapshot,
+  IslandId,
+  SaveSlotId,
+  TouchConfig
+} from '../core/types.ts';
 import { formatNumber, t } from '../i18n/core.ts';
 import { i18n } from '../i18n/store.svelte.ts';
 import { createInputManager, DEFAULT_TOUCH_CONFIG, type InputManager } from '../input/inputManager.ts';
@@ -450,13 +458,16 @@ export function createGameController(): GameController {
       isTitle: () => ui.isTitle,
       isPaused: () => ui.anyModalOpen,
       stepSim: (dt) => {
-        const inp = inputMgr ? inputMgr.readInput() : {};
+        const inp: InputSnapshot = inputMgr ? inputMgr.readInput() : {};
         const events = stepGame(state, dt, inp);
         if (events.length > 0) processEvents(events);
+        if (inp.actionPressed) syncHud(true);
       },
       tickTimers: (rawDt, paused) => {
         if (toasts.tick(rawDt)) syncToastUi();
-        if (!paused) {
+        if (paused) {
+          inputMgr?.clearQueued();
+        } else {
           emitAmbientParticles(rawDt);
           particles.update(rawDt);
           inputMgr?.syncDashVisuals();

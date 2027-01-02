@@ -163,3 +163,32 @@ test('service worker registers and app shell reloads offline', async ({ page, co
   await expect(page.locator('#game-canvas')).toBeVisible();
   await context.setOffline(false);
 });
+
+test('walking to Rowan enables Talk button and opens dialogue via click and keyboard E', async ({ page }) => {
+  await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+  await page.locator('#seed-input').fill('e2e-rowan');
+  await page.locator('#btn-play-cozy').click();
+  await expect(page.locator('#title-overlay')).toBeHidden();
+
+  await page.keyboard.down('ArrowRight');
+  await page.keyboard.down('ArrowDown');
+  await page.waitForTimeout(550);
+  await page.keyboard.up('ArrowRight');
+  await page.keyboard.up('ArrowDown');
+
+  const actionBtn = page.locator('#btn-action');
+  await expect(actionBtn).toBeVisible();
+  await expect(actionBtn).toContainText('Talk');
+
+  await actionBtn.click();
+  const dialogueModal = page.locator('#dialogue-modal [role="dialog"]');
+  await expect(dialogueModal).toBeVisible();
+  await expect(page.locator('#dialogue-speaker')).toContainText('Rowan');
+
+  await page.keyboard.press('Escape');
+  await expect(dialogueModal).toBeHidden();
+
+  await page.keyboard.press('KeyE');
+  await expect(dialogueModal).toBeVisible();
+  await expect(page.locator('#dialogue-speaker')).toContainText('Rowan');
+});

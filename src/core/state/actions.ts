@@ -427,6 +427,17 @@ export function stepGame(state: GameState, dt: number, input: InputSnapshot = {}
 
   if (state.paused) return events;
 
+  if (input.actionPressed) {
+    triggerAction(state, events);
+    if (state.transition.active || events.some((e) => e.type === 'open_dialogue')) {
+      if (events.length > 0) {
+        const storyEvs = syncStoryProgressFromEvents(state, events);
+        if (storyEvs.length > 0) events.push(...storyEvs);
+      }
+      return events;
+    }
+  }
+
   state.elapsedSec += dt;
 
   if (state.scene === 'overworld') {
